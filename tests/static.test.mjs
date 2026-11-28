@@ -37,6 +37,16 @@ check('the rule draws an outline with drop-shadow filters', !!rule && (rule[1].m
 const game = read('src/ui/gameview.js');
 check('captured pieces are drawn with the cap-b class for black pieces', /cap-\$\{color === 'w' \? 'b' : 'w'\}/.test(game));
 
+// ---- Page servers serve only the app ----
+const { appFile } = await import('../tools/public-server.mjs');
+const served = ['/', '/index.html', '/sw.js', '/manifest.webmanifest', '/LICENSE', '/src/app.js', '/assets/favicon.svg'];
+const refused = ['/server/data/ornate.sqlite', '/server/index.mjs', '/server%2Fdata%2Fornate.sqlite', '/src/../server/data/ornate.sqlite', '/src/%2e%2e/server/data/ornate.sqlite', '/.git/config', '/src/.env', '/tests/static.test.mjs', '/tools/public-server.mjs', '/README.md', '/src/', '/%E0%A4%A'];
+check('the page server allows the app files', served.every((u) => appFile(u)), served.filter((u) => !appFile(u)).join(', '));
+check('the page server refuses server/, dotfiles, tests, tools and traversal', refused.every((u) => appFile(u) === null), refused.filter((u) => appFile(u) !== null).join(', '));
+const ps = read('serve.ps1');
+check('serve.ps1 allows the same top-level files and folders', ps.includes('$topFiles = @("index.html", "sw.js", "manifest.webmanifest", "LICENSE")') && ps.includes('$topDirs = @("src", "assets")') && /try \{[\s\S]*\} catch \{[\s\S]*\} finally \{/.test(ps));
+check('every precache entry is served', entries.every((e) => appFile(e === './' ? '/' : e.replace(/^\./, ''))), entries.filter((e) => !appFile(e === './' ? '/' : e.replace(/^\./, ''))).join(', '));
+
 // ---- Engine licence ----
 check('the engine licence and notice ship with the engine', fs.existsSync(path.join(ROOT, 'src/vendor/stockfish/COPYING.txt')) && /GNU GENERAL PUBLIC LICENSE/.test(read('src/vendor/stockfish/COPYING.txt')) && /github\.com\/nmrugg\/stockfish\.js/.test(read('src/vendor/stockfish/README.txt')));
 

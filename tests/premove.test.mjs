@@ -71,7 +71,7 @@ test('a promotion premove needs a piece and castling moves the rook on the previ
   const board = pieceBoard(pos);
   assert.equal(applyPremoveBoard(board, 'w', 'e7e8q'), true);
   assert.equal(board[60].type, 'q');
-  const home = pieceBoard(new Game().position);
+  const home = pieceBoard(Position.fromFen('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'));
   assert.equal(applyPremoveBoard(home, 'w', 'e1g1'), true);
   assert.equal(home[6].type, 'k');
   assert.equal(home[5].type, 'r');
@@ -94,6 +94,19 @@ test('the chess clock charges 0.1 seconds for a premove and keeps the turn when 
   assert.equal(short.running, 'w');
   assert.ok(short.now('w') <= 80);
   short.stop();
+});
+
+test('a castling premove does not delete a friendly piece on the rook or king square', () => {
+  const crowded = pieceBoard(Position.fromFen('r3k2r/8/8/8/8/8/8/R3KB1R w KQkq - 0 1'));
+  assert.ok(!premoveDestinations(crowded, 'w', 4).includes(6), 'f1 is occupied, so castling kingside is not offered');
+  assert.equal(applyPremoveBoard(crowded, 'w', 'e1g1'), false);
+  assert.equal(crowded[5].type, 'b', 'the bishop is still on f1');
+  const kingSide = pieceBoard(Position.fromFen('r3k2r/8/8/8/8/8/8/R3K1NR w KQkq - 0 1'));
+  assert.equal(applyPremoveBoard(kingSide, 'w', 'e1g1'), false);
+  assert.equal(kingSide[6].type, 'n');
+  const open = pieceBoard(Position.fromFen('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'));
+  assert.equal(applyPremoveBoard(open, 'w', 'e1g1'), true);
+  assert.deepEqual([open[6].type, open[5].type], ['k', 'r']);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

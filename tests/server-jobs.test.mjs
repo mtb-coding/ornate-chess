@@ -23,7 +23,7 @@ function seat(name) {
   return { user: { id: name, username: name }, inbox, send(msg) { inbox.push(msg); } };
 }
 
-test('a job is queued once and can be claimed', () => {
+await test('a job is queued once and can be claimed', () => {
   const first = enqueueJob(db, { kind: 'backup', payload: {}, now: 10 });
   const again = enqueueJob(db, { kind: 'backup', payload: {}, now: 11 });
   assert.equal(again, first);
@@ -37,7 +37,7 @@ test('a job is queued once and can be claimed', () => {
   assert.equal(JSON.parse(stored.result_json).ok, true);
 });
 
-test('a failed job is tried again and then kept as failed', () => {
+await test('a failed job is tried again and then kept as failed', () => {
   const id = enqueueJob(db, { kind: 'review', payload: { gameId: 'missing' }, now: 20 });
   const first = claimJob(db, 21);
   assert.equal(failJob(db, first.id, new Error('The engine stopped.'), 22), 'queued');
@@ -48,7 +48,7 @@ test('a failed job is tried again and then kept as failed', () => {
   assert.equal(failJob(db, third.id, new Error('The engine stopped.'), 90_000), 'failed');
 });
 
-test('a backup is a readable copy of the database', () => {
+await test('a backup is a readable copy of the database', () => {
   const backupDir = path.join(dir, 'backups');
   const id = enqueueJob(db, { kind: 'backup', payload: { stamp: 1 }, now: 100 });
   const job = claimJob(db, 101);

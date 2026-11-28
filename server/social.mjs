@@ -66,7 +66,9 @@ function recentGames(db, userIds, limit) {
   const wanted = new Set(userIds);
   const games = [];
   for (const row of rows) {
-    const side = wanted.has(row.whiteId) ? 'w' : 'b';
+    // When both players are followed, the winner is named first, so the line reads the same whoever's page it is.
+    const bothFollowed = wanted.has(row.whiteId) && wanted.has(row.blackId);
+    const side = bothFollowed ? (row.result === '0-1' ? 'b' : 'w') : wanted.has(row.whiteId) ? 'w' : 'b';
     const result = outcome(row.result, side);
     if (!result) continue;
     const mark = clockMark(row.baseMs, row.incMs);

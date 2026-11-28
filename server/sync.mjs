@@ -81,19 +81,6 @@ export function putSync(db, userId, entries, now = Date.now()) {
     normalized.push({ key, updatedAt: entry.updatedAt, deleted, valueJson });
   }
 
-  const existingReviews = db.prepare(
-    "SELECT key, deleted FROM sync_entries WHERE user_id = ? AND key LIKE 'review:%'",
-  ).all(userId);
-  const liveReviews = new Set(existingReviews.filter((row) => row.deleted !== 1).map((row) => row.key));
-  for (const entry of normalized) {
-    if (!entry.key.startsWith('review:')) continue;
-    if (entry.deleted) liveReviews.delete(entry.key);
-    else liveReviews.add(entry.key);
-  }
-  if (liveReviews.size > MAX_REVIEWS) {
-    throw new HttpError(400, 'A sync cannot keep more than 30 reviews.');
-  }
-
   const current = db.prepare('SELECT updated_at FROM sync_entries WHERE user_id = ? AND key = ?');
   const upsert = db.prepare(`
     INSERT INTO sync_entries (user_id, key, value_json, updated_at, deleted)
@@ -103,12 +90,22 @@ export function putSync(db, userId, entries, now = Date.now()) {
       updated_at = excluded.updated_at,
       deleted = excluded.deleted
   `);
+  const countReviews = db.prepare(
+    "SELECT COUNT(*) AS n FROM sync_entries WHERE user_id = ? AND key LIKE 'review:%' AND deleted = 0",
+  );
   db.exec('BEGIN IMMEDIATE');
   try {
+    const before = countReviews.get(userId).n;
     for (const entry of normalized) {
       const row = current.get(userId, entry.key);
       if (row && row.updated_at >= entry.updatedAt) continue;
       upsert.run(userId, entry.key, entry.deleted ? null : entry.valueJson, entry.updatedAt, entry.deleted ? 1 : 0);
+    }
+    // Counted after the writes, so a delete that lost to a newer copy does not
+    // free a slot. A list already over the cap may still shrink.
+    const after = countReviews.get(userId).n;
+    if (after > MAX_REVIEWS && after > before) {
+      throw new HttpError(400, 'A sync cannot keep more than 30 reviews.');
     }
     db.exec('COMMIT');
   } catch (err) {

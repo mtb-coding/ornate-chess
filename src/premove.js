@@ -77,8 +77,9 @@ export function premoveDestinations(board, color, from) {
     if (rank === home && file === 4) {
       const queenside = board[squareAt(0, home)];
       const kingside = board[squareAt(7, home)];
-      if (queenside && queenside.type === 'r' && queenside.color === color) add(2, home);
-      if (kingside && kingside.type === 'r' && kingside.color === color) add(6, home);
+      const free = (file) => { const there = board[squareAt(file, home)]; return !there || there.color !== color; };
+      if (queenside && queenside.type === 'r' && queenside.color === color && free(2) && free(3)) add(2, home);
+      if (kingside && kingside.type === 'r' && kingside.color === color && free(6) && free(5)) add(6, home);
     }
   } else if (piece.type === 'b') ray(BISHOP);
   else if (piece.type === 'r') ray(ROOK);
@@ -129,6 +130,11 @@ export function applyPremoveBoard(board, color, uci) {
     const rookTo = squareAt(kingside ? 5 : 3, home);
     const rook = board[rookFrom];
     if (!rook || rook.type !== 'r' || rook.color !== color) return false;
+    // Castling cannot land on a friendly piece, which no reply can remove.
+    for (const to of [parsed.to, rookTo]) {
+      const there = board[to];
+      if (there && there.color === color && to !== parsed.from && to !== rookFrom) return false;
+    }
     board[parsed.from] = null;
     board[rookFrom] = null;
     board[parsed.to] = { color, type: 'k' };

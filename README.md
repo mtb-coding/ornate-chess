@@ -14,7 +14,9 @@ Double-click `start.bat`. It installs the server libraries the first time, start
 
 To start one part by itself: `npm install` inside `server`, then `node server/index.mjs`, `node server/worker.mjs`, or `powershell -ExecutionPolicy Bypass -File serve.ps1`.
 
-The account database is created at `server/data/ornate.sqlite`. That folder is not part of the source distribution.
+The account database is created at `server/data/ornate.sqlite`. That folder is not part of the source distribution. The page server sends only `index.html`, `sw.js`, `manifest.webmanifest`, `LICENSE`, `src/` and `assets/`, so the database and the server code cannot be fetched from it.
+
+To run every test, use `scripts/check.sh`. It prints only the failures. Add `--node` to skip the browser tests.
 
 Creating an account saves an email address. A password change, a forgotten-password reset, and a replacement of that address each send a confirmation code only to the address already saved. The password or the address changes only after that code is entered. To send the message, set `ORNATE_SMTP_HOST`, `ORNATE_SMTP_PORT` (587 for STARTTLS, or 465 for implicit TLS), `ORNATE_SMTP_USER`, `ORNATE_SMTP_PASS`, and `ORNATE_SMTP_FROM` before starting the account server. Without those settings the message is saved in `server/data/outbox`. A signed-in password or email change shows that code on the account page only when the request comes from this machine, or when `ORNATE_DEV_CODES=1`. Set `ORNATE_DEV_CODES=0` to hide it. A forgotten-password reset does not show the code. Extra browser origins can be added with `ORNATE_ALLOWED_ORIGINS`, as a comma-separated list. Set `ORNATE_TRUST_PROXY=1` only when a reverse proxy sets `X-Forwarded-For`.
 

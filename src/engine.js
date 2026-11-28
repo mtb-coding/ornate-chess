@@ -627,8 +627,9 @@ export class Game {
   canUndo() { return this._ply > 0; }
   canRedo() { return this._ply < this._line.length; }
 
-  play(move) {
-    if (this.result()) return false;
+  // `force` plays on from a position that already has a result, for analysis.
+  play(move, { force = false } = {}) {
+    if (!force && this.result()) return false;
     const pos = this.position;
     const code = pos.moveCode(move);
     if (code === -1) return false;

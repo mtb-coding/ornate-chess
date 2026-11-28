@@ -120,13 +120,19 @@ function saveLocal({ to, subject, text }) {
   return file;
 }
 
-export async function sendMail(message) {
+// `changes` names what stays unchanged when the email cannot be sent.
+export async function sendMail(message, { changes = 'password' } = {}) {
   const settings = smtpEnv();
   if (!settings) {
     saveLocal(message);
     return { delivery: 'saved' };
   }
-  if (!settings.from) throw new HttpError(502, FAIL);
-  await sendSmtp(settings, message);
+  try {
+    if (!settings.from) throw new HttpError(502, FAIL);
+    await sendSmtp(settings, message);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 502) throw new HttpError(502, FAIL.replace('password', changes));
+    throw err;
+  }
   return { delivery: 'sent' };
 }

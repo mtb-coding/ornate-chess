@@ -79,11 +79,11 @@ export function render(root) {
     setupBtn.setAttribute('aria-expanded', 'true');
     editor = mountEditor(editorHost, {
       fen,
-      onAnalyze(nextFen) {
+      onAnalyze(nextFen, note = '') {
         closeEditor();
         try {
           attach(fromGame(new mods.engine.Game(nextFen), 'Set up position'));
-          toast('The position was loaded.');
+          toast(`The position was loaded.${note}`);
         } catch (err) {
           toast(`The position could not be loaded: ${err.message}`);
           attach(fromGame(new mods.engine.Game(), ''));

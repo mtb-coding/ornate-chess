@@ -9,6 +9,8 @@ import { Annotations, ANNOTATION_COLORS, colorForModifiers, arrowPathD, engineAr
 import { badgeSvg } from './review-badges.js';
 import { premoveMoves } from '../premove.js';
 
+export const LONG_PRESS_MS = 500;
+
 export class Board {
   constructor(host, opts = {}) {
     this.host = host;
@@ -403,13 +405,23 @@ export class Board {
     // Prevent scrolling and double-tap zoom while interacting with the board.
     if (e.cancelable) e.preventDefault();
     const pickable = this.canPick(sq);
+    let holdTimer = null;
     const start = { x: e.clientX, y: e.clientY, sq, id: e.pointerId, started: false, ghost: null, wasSelected: this.selected === sq, done: false };
+    // A long press on a touch screen clears the queued premoves, like a right-click.
+    if (e.pointerType === 'touch' && this.premoveMarks.length && this.onClearPremoves) {
+      holdTimer = setTimeout(() => {
+        if (start.started || start.done) return;
+        start.held = true;
+        this.onClearPremoves();
+      }, LONG_PRESS_MS);
+    }
     let captured = false;
     try { this.boardEl.setPointerCapture(e.pointerId); captured = true; } catch (_) {}
     const source = captured ? this.boardEl : window;
     const move = (ev) => {
       if (ev.pointerId !== start.id || start.done) return;
       if (ev.cancelable) ev.preventDefault();
+      if (holdTimer && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) { clearTimeout(holdTimer); holdTimer = null; }
       if (!start.started && pickable && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) {
         start.started = true;
         if (this.selected !== sq) this.select(sq);
@@ -430,6 +442,7 @@ export class Board {
     const end = async (ev) => {
       if (ev.pointerId !== start.id || start.done) return;
       start.done = true;
+      clearTimeout(holdTimer);
       source.removeEventListener('pointermove', move);
       source.removeEventListener('pointerup', end);
       source.removeEventListener('pointercancel', end);
@@ -437,7 +450,7 @@ export class Board {
       this.cells.forEach((c) => c.classList.remove('drag-over'));
       if (start.ghost) start.ghost.remove();
       const origin = this.boardEl.querySelector('.drag-origin'); if (origin) origin.classList.remove('drag-origin');
-      if (ev.type === 'pointercancel') { this.clearSelection(); return; }
+      if (ev.type === 'pointercancel' || start.held) { this.clearSelection(); return; }
       if (start.started) {
         const target = this.squareAtPoint(ev.clientX, ev.clientY);
         if (target != null && target !== sq && this.legalTargets.some((m) => m.to === target)) await this.tryTarget(target);

@@ -9,6 +9,7 @@ import {
   moveSetupPiece,
   placePiece,
   setSetupCastle,
+  setSetupCounts,
   setSetupEp,
   setSetupSide,
   setupFen,
@@ -130,6 +131,22 @@ test('a pawn on the last rank, a missing king, and a king in check are refused',
   assert.match(setupProblems(placePiece(state, 60, null))[0], /exactly one king/);
   const adjacent = placePiece(placePiece(emptySetup(), 4, { color: 'w', type: 'k' }), 12, { color: 'b', type: 'k' });
   assert.match(setupProblems(adjacent)[0], /not to move is in check/);
+});
+
+test('placing or moving a piece resets the fifty-move count, and the counts can be set', () => {
+  let state = setupFromFen('4k3/8/8/8/8/8/P7/4K3 w - - 37 12');
+  assert.equal(state.halfmove, 37);
+  assert.equal(setupFen(moveSetupPiece(state, 8, 16)).split(' ').slice(4).join(' '), '0 12');
+  assert.equal(setupFen(placePiece(state, 63, { color: 'b', type: 'r' })).split(' ')[4], '0');
+  state = setSetupCounts(state, { halfmove: 5, fullmove: 40 });
+  assert.equal(setupFen(state).split(' ').slice(4).join(' '), '5 40');
+  assert.equal(setupFen(setSetupCounts(state, { halfmove: -3, fullmove: 0.5 })).split(' ').slice(4).join(' '), '5 40');
+});
+
+test('a position that is already drawn by the fifty-move rule cannot be analyzed', () => {
+  const drawn = setupFromFen('4k3/8/8/8/8/8/P7/4K3 w - - 100 60');
+  assert.match(setupProblems(drawn)[0], /fifty-move/);
+  assert.deepEqual(setupProblems(setSetupCounts(drawn, { halfmove: 99 })), []);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

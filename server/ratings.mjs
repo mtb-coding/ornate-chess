@@ -113,13 +113,15 @@ export function rateGame(db, { pace, whiteId, blackId, result, now, whiteName, b
   blackDoc[pace] = applyPaceGame(blackBefore, {
     next: blackNext, score: 1 - whiteScore, color: 'b', opponent: whiteBefore, opponentName: whiteName, at: now,
   });
-  db.exec('BEGIN IMMEDIATE');
+  // A savepoint, so a caller can include the rating in its own transaction.
+  db.exec('SAVEPOINT rate_game');
   try {
     writePace(db, whiteId, pace, whiteDoc[pace], now);
     writePace(db, blackId, pace, blackDoc[pace], now);
-    db.exec('COMMIT');
+    db.exec('RELEASE rate_game');
   } catch (err) {
-    db.exec('ROLLBACK');
+    db.exec('ROLLBACK TO rate_game');
+    db.exec('RELEASE rate_game');
     throw err;
   }
   const white = summary(pace, whiteBefore, whiteDoc[pace]);

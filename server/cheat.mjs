@@ -187,8 +187,15 @@ export function leaderboard(db, pace, userId = null) {
     ORDER BY pr.rating DESC, u.username COLLATE NOCASE
     LIMIT ${LIST_LIMIT}
   `).all(pace);
-  const players = rows.map((row, index) => ({
-    rank: index + 1,
+  // Competition ranking on the rating that is shown: players on the same rating share a rank.
+  let previous = null;
+  let shared = 1;
+  const players = rows.map((row, index) => {
+    const shown = Math.round(row.rating);
+    if (shown !== previous) { previous = shown; shared = index + 1; }
+    return { rank: shared, row };
+  }).map(({ rank, row }) => ({
+    rank,
     username: row.username,
     rating: Math.round(row.rating),
     games: row.games,
@@ -209,8 +216,8 @@ export function leaderboard(db, pace, userId = null) {
       const ahead = db.prepare(`
         SELECT COUNT(*) AS n
         FROM pace_ratings pr
-        WHERE pr.pace = ? AND pr.rating > ? AND ${eligibleSql()}
-      `).get(pace, mine.rating);
+        WHERE pr.pace = ? AND ROUND(pr.rating) > ? AND ${eligibleSql()}
+      `).get(pace, Math.round(mine.rating));
       rank = (ahead ? ahead.n : 0) + 1;
     }
     you = {

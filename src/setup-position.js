@@ -119,6 +119,7 @@ export function startSetup() { return setupFromFen(START_FEN); }
 export function placePiece(state, sq, nextPiece) {
   const next = copy(state);
   next.squares[sq] = nextPiece ? piece(nextPiece.color, nextPiece.type) : null;
+  next.halfmove = 0; // an edited position does not continue the old fifty-move count
   return settle(next);
 }
 
@@ -128,6 +129,7 @@ export function moveSetupPiece(state, from, to) {
   const moving = next.squares[from];
   next.squares[to] = moving;
   next.squares[from] = null;
+  next.halfmove = 0;
   const passed = passedSquare(moving, from, to, next.squares);
   if (passed) next.ep = passed.sq;
   return settle(next);
@@ -137,6 +139,14 @@ export function setSetupSide(state, side) {
   const next = copy(state);
   next.side = side === 'b' ? 'b' : 'w';
   return settle(next);
+}
+
+/** Sets the fifty-move count and the move number. Values that are not whole numbers are ignored. */
+export function setSetupCounts(state, { halfmove, fullmove }) {
+  const next = copy(state);
+  if (Number.isInteger(halfmove) && halfmove >= 0 && halfmove <= 999) next.halfmove = halfmove;
+  if (Number.isInteger(fullmove) && fullmove >= 1 && fullmove <= 9999) next.fullmove = fullmove;
+  return next;
 }
 
 export function setSetupCastle(state, key, on) {
@@ -181,7 +191,8 @@ export function setupFen(state) {
 /** Sentences that explain why Analyze should stay disabled. Empty when the position can be played. */
 export function setupProblems(state) {
   try {
-    Position.fromFen(setupFen(state));
+    const pos = Position.fromFen(setupFen(state));
+    if (pos.halfmove >= 100) return ['The fifty-move count is 100 or more, so this game would already be drawn. Lower the count first.'];
     return [];
   } catch (err) {
     const msg = String(err && err.message || '');

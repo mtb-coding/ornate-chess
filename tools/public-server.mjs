@@ -21,29 +21,37 @@ const TYPES = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-const PORT = +(process.argv[2] || process.env.PORT || 8477);
-const HOST = process.env.HOST || '0.0.0.0';
+// Only the files the app needs are served. server/ (and its database), tests,
+// tools, notes and dotfiles all get 404. serve.ps1 uses the same list.
+const TOP_FILES = new Set(['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE']);
+const TOP_DIRS = new Set(['src', 'assets']);
+
+export function appFile(urlPath, root = ROOT) {
+  let p;
+  try { p = decodeURIComponent(urlPath); } catch { return null; }
+  if (p === '/') p = '/index.html';
+  const parts = p.replace(/^\//, '').split('/');
+  if (parts.some((part) => !part || part.startsWith('.') || part.includes('\\') || part.includes(':') || part.includes('\0'))) return null;
+  if (parts.length === 1 ? !TOP_FILES.has(parts[0]) : !TOP_DIRS.has(parts[0])) return null;
+  const file = path.resolve(root, ...parts);
+  return file.startsWith(root + path.sep) ? file : null;
+}
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
-  let p = decodeURIComponent(url.pathname);
-  if (p === '/') p = '/index.html';
-  else if (p.endsWith('/')) p += 'index.html';
-  const file = path.normalize(path.join(ROOT, p));
-  if (!file.startsWith(ROOT)) { res.writeHead(403); res.end('Forbidden'); return; }
+  const file = appFile(new URL(req.url, 'http://x').pathname);
+  if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
     const ext = path.extname(file);
-    const name = path.basename(file);
-    const headers = {
-      'content-type': TYPES[ext] || 'application/octet-stream',
-      'cache-control': name === 'sw.js' || ext === '.html' || ext === '.webmanifest' ? 'no-cache' : 'no-cache',
-    };
-    res.writeHead(200, headers);
+    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': 'no-cache' });
     res.end(data);
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Ornate Chess serving ${ROOT} on http://${HOST}:${PORT}/`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const PORT = +(process.argv[2] || process.env.PORT || 8477);
+  const HOST = process.env.HOST || '0.0.0.0';
+  server.listen(PORT, HOST, () => {
+    console.log(`Ornate Chess serving ${ROOT} on http://${HOST}:${PORT}/`);
+  });
+}
