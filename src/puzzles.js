@@ -47,48 +47,51 @@ function moveToUci(move) {
   return from + to + promo;
 }
 
+// Upper bound on positions visited when checking an alternative mate. It keeps
+// a wrong move in a long mate puzzle from blocking the page; a move that
+// cannot be proven within the budget is treated as not forcing mate.
+export const MATE_SEARCH_NODES = 6000;
+const OUT_OF_BUDGET = Symbol('mate-search-budget');
+
 /**
- * Does playing `uci` (and then following the scripted replies / best forced line)
- * still deliver mate in `N` player moves for the side to move?
- * For mate themes, any first move that forces mate in N is accepted.
+ * Does playing `uci` still force mate in `mateInN` player moves for the side
+ * to move? Returns false when the proof needs more than `nodes` positions.
  */
-function isMatingAlternative(startFen, playedUci, mateInN) {
+export function isMatingAlternative(startFen, playedUci, mateInN, nodes = MATE_SEARCH_NODES) {
   let pos = Position.fromFen(startFen);
   const first = pos.parseUci(playedUci);
   if (!first) return false;
   pos = pos.makeMove(first);
-  // After our move, if mate-in-1, opponent must be checkmated now.
   if (mateInN === 1) return pos.isCheckmate();
+  try {
+    return forcesMate(pos, mateInN - 1, { left: nodes });
+  } catch (err) {
+    if (err === OUT_OF_BUDGET) return false;
+    throw err;
+  }
+}
 
-  // For mate-in-2/3 we require that every opponent reply still allows us to force mate
-  // within the remaining player moves. This is a shallow forced-mate check.
-  return forcesMate(pos, mateInN - 1);
+function visit(pos, move, budget) {
+  if (--budget.left < 0) throw OUT_OF_BUDGET;
+  return pos.makeMove(move);
 }
 
 /**
- * Side to move can force checkmate in exactly `playerMoves` of their turns
- * (i.e. mate-in-N). Returns true if there exists at least one move leading to
- * forced mate in N. Uses brute-force legal-move search (fine for shallow N).
+ * Side to move can force checkmate within `playerMoves` of their turns.
+ * Checking moves are tried first because they find mates soonest.
  */
-function forcesMate(pos, playerMoves) {
+function forcesMate(pos, playerMoves, budget) {
   if (playerMoves <= 0) return false;
-  if (pos.isCheckmate()) return false;
-  const moves = pos.legalMoves();
-  for (const m of moves) {
-    const child = pos.makeMove(m);
-    if (playerMoves === 1) {
-      if (child.isCheckmate()) return true;
-      continue;
-    }
-    // Opponent replies: all must be mateable in playerMoves-1
-    if (child.isCheckmate()) return true; // faster mate is acceptable
-    if (child.isStalemate()) continue;
+  const children = pos.legalMoves().map((m) => visit(pos, m, budget));
+  children.sort((a, b) => b.inCheck() - a.inCheck());
+  for (const child of children) {
+    if (child.isCheckmate()) return true;
+    if (playerMoves === 1) continue;
     const replies = child.legalMoves();
     if (replies.length === 0) continue;
     let allRepliesMate = true;
     for (const r of replies) {
-      const after = child.makeMove(r);
-      if (!forcesMate(after, playerMoves - 1)) {
+      if (!forcesMate(visit(child, r, budget), playerMoves - 1, budget)) {
         allRepliesMate = false;
         break;
       }

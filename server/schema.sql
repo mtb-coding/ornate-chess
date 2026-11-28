@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS live_games (
   move_times_json TEXT NOT NULL DEFAULT '[]',
   chat_status TEXT NOT NULL DEFAULT 'closed',
   chat_by TEXT,
-  chat_json TEXT NOT NULL DEFAULT '[]'
+  chat_json TEXT NOT NULL DEFAULT '[]',
+  rating_pending INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS live_games_white ON live_games(white_id, status);

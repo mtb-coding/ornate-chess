@@ -253,19 +253,44 @@ export class GameController {
     this.unsubBusy = bot.onBusy(() => this.renderThinking());
     this.board.setPosition(this.position, { lastMove: this.game.moves[this.viewPly - 1] || null });
     this.render();
-    if (this.clock && !this.over && this.game.moves.length && !this.clock.running) this.clock.start(this.game.position.turn);
+    // The clock runs from the start of the game, as it does online, so the first move also gets the increment.
+    if (this.clock && !this.over && !this.clock.running) this.clock.start(this.game.position.turn);
+    if (this.clock && !this.onLeave) {
+      this.onLeave = (e) => { if (e.type === 'pagehide' || document.visibilityState === 'hidden') this.saveClockOnLeave(); };
+      window.addEventListener('pagehide', this.onLeave);
+      document.addEventListener('visibilitychange', this.onLeave);
+    }
     this.maybeBotMove();
     this.refreshEval();
   }
 
+  /**
+   * Writes the clock to the autosave when the page is hidden or left, so a
+   * reload does not give back the time used on the current turn. Only the
+   * game that owns the autosave writes it.
+   */
+  saveClockOnLeave() {
+    if (!this.clock || this.over || this.destroyed || this.mode === 'analysis') return;
+    const current = mods.storage.loadAutosave();
+    if (!current || JSON.stringify(current.game) !== JSON.stringify(this.game.toJSON())) return;
+    this.autosave();
+  }
+
   unmount() {
     if (this.clock) this.clock.stop();
+    if (this.onLeave) {
+      window.removeEventListener('pagehide', this.onLeave);
+      document.removeEventListener('visibilitychange', this.onLeave);
+      this.onLeave = null;
+      this.saveClockOnLeave();
+    }
     if (this.unsubSettings) this.unsubSettings();
     if (this.unsubBusy) this.unsubBusy();
     this.root = null;
   }
 
   destroy() {
+    this.destroyed = true;
     this.thinkToken++;
     bot.cancel();
     if (this.clock) this.clock.stop();

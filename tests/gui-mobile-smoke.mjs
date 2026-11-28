@@ -48,7 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(name, ok, detail = '') { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); }
 async function step(name, fn) { try { await fn(); } catch (err) { check(name, false, err.message.split('\n')[0]); } }
 async function ensureBotSetup() {
-  if (await page.$('.setup-card') || await page.$('.game-root')) return;
+  if (await page.$('.setup-card #setup-level') || await page.$('.game-root')) return;
   const bot = await page.$('[data-play="bot"]');
   if (!bot) return;
   await bot.click();
@@ -241,7 +241,7 @@ await step('start a bot game, tap, drag and undo', async () => {
   await (await page.$('[data-act="undo"]')).tap();
   await sleep(300);
   const confirmBtn = await page.$('dialog[open]:not(.gameover-dialog) .btn.primary');
-  check('Undo in a rated game asks for confirmation first', !!confirmBtn);
+  check('Undo in an unrated bot game needs no confirmation', !confirmBtn);
   if (confirmBtn) { await confirmBtn.tap(); await sleep(400); }
   check('undo takes back the player move and the bot reply', (await ply()) === 2);
 
@@ -310,7 +310,9 @@ await step('online ratings at 390px', async () => {
 
   await go('#/play');
   await ensureBotSetup();
-  await page.waitForSelector('.setup-card');
+  if (await page.$('.game-root [data-act="new"]')) { await (await page.$('.game-root [data-act="new"]')).tap(); await sleep(300); }
+  if (await page.$('dialog[open] .btn.primary')) { await (await page.$('dialog[open] .btn.primary')).tap(); await sleep(300); }
+  await page.waitForSelector('.setup-card #setup-level');
   check('the bot setup has no Rated toggle at 390px', !(await page.$('.setup-card input[name="rated"]')));
   check('the bot setup says the game is not rated', /not rated/.test(await page.$eval('.setup-card', (e) => e.textContent)));
   const setup = await page.$eval('.setup-card', (e) => { const r = e.getBoundingClientRect(); return { right: r.right, vw: innerWidth }; });

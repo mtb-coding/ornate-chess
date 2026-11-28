@@ -125,7 +125,7 @@ check('the fake AudioContext is installed', await page.evaluate(() => !!window._
 check('no audio context exists before the first tap', !(await state()).hasContext);
 
 async function ensureBotSetup() {
-  if (await page.$('.setup-card') || await page.$('.game-root')) return;
+  if (await page.$('.setup-card #setup-level') || await page.$('.game-root')) return;
   const bot = await page.$('[data-play="bot"]');
   if (!bot) return;
   await bot.click();

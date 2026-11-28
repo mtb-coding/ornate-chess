@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { Position } from '../src/engine.js';
-import { PUZZLES, PuzzleSession, nextPuzzle, verifyPuzzle } from '../src/puzzles.js';
+import { PUZZLES, PuzzleSession, isMatingAlternative, nextPuzzle, verifyPuzzle } from '../src/puzzles.js';
 import * as T from '../tools/puzzle-tactics.mjs';
 
 let passed = 0;
@@ -279,6 +279,22 @@ test('nextPuzzle difficulty filter', () => {
   const n = nextPuzzle({ rating: 1000, puzzles: {} }, { difficulty: 1 });
   assert.ok(n);
   assert.equal(n.difficulty, 1);
+});
+
+test('a wrong move in a long mate puzzle is judged quickly', () => {
+  let worst = 0;
+  for (const p of PUZZLES.filter((x) => x.theme === 'mate-in-3' || x.theme === 'mate-in-4')) {
+    const n = Number(p.theme.slice(-1));
+    const pos = Position.fromFen(p.fen);
+    for (const m of pos.legalMoves()) {
+      const t = performance.now();
+      isMatingAlternative(p.fen, pos.moveToUci(m), n);
+      worst = Math.max(worst, performance.now() - t);
+    }
+  }
+  assert.ok(worst < 250, `slowest check took ${worst.toFixed(0)} ms`);
+  const deep = PUZZLES.find((x) => x.theme === 'mate-in-4');
+  assert.equal(isMatingAlternative(deep.fen, deep.solution[0], 4, 5), false, 'a tiny budget gives up instead of searching on');
 });
 
 console.log(`\nPuzzle tests: ${passed} passed, ${failed} failed (dataset ${PUZZLES.length})`);

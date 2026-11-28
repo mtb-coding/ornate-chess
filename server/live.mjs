@@ -73,8 +73,8 @@ export function createLive(db) {
     INSERT INTO live_games (
       id, base_ms, inc_ms, white_id, black_id, white_name, black_name,
       game_json, w_ms, b_ms, turn_started_at, status, result, result_reason,
-      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       game_json = excluded.game_json,
       w_ms = excluded.w_ms,
@@ -88,7 +88,8 @@ export function createLive(db) {
       move_times_json = excluded.move_times_json,
       chat_status = excluded.chat_status,
       chat_by = excluded.chat_by,
-      chat_json = excluded.chat_json
+      chat_json = excluded.chat_json,
+      rating_pending = excluded.rating_pending
   `);
   const recentStmt = db.prepare(`
     SELECT * FROM live_games
@@ -96,6 +97,10 @@ export function createLive(db) {
     ORDER BY updated_at DESC LIMIT 1
   `);
   const finishedStmt = db.prepare('SELECT * FROM live_games WHERE id = ?');
+  const pendingRatingsStmt = db.prepare(`SELECT * FROM live_games WHERE status = 'finished' AND rating_pending = 1 LIMIT 20`);
+  const ratingDoneStmt = db.prepare('UPDATE live_games SET rating_pending = 0 WHERE id = ? AND rating_pending = 1');
+  const RATING_RETRY_MS = 60_000;
+  let lastRatingRetry = 0;
 
   function remember(row) {
     games.set(row.id, row);
@@ -109,6 +114,8 @@ export function createLive(db) {
     if (byUser.get(row.whiteId) === row.id) byUser.delete(row.whiteId);
     if (byUser.get(row.blackId) === row.id) byUser.delete(row.blackId);
     games.delete(row.id);
+    disconnectedAt.delete(row.whiteId);
+    disconnectedAt.delete(row.blackId);
   }
 
   function gameFor(userId) {
@@ -133,6 +140,7 @@ export function createLive(db) {
       row.gameJson, row.wMs, row.bMs, row.turnStartedAt, row.status, row.result, row.resultReason,
       row.drawOffer, row.createdAt, row.updatedAt, JSON.stringify(row.moveTimes || []),
       row.chatStatus || 'closed', row.chatBy || null, JSON.stringify(row.chatMessages || []),
+      row.ratingPending ? 1 : 0,
     );
   }
 
@@ -194,23 +202,27 @@ export function createLive(db) {
     row.drawOffer = null;
     row.updatedAt = now;
     row.ply = game.length;
-    save(row);
+    // The finished game and both rating updates are written together. If the
+    // rating fails, the game is still saved as finished with rating_pending
+    // set, and retryRatings scores it later exactly once.
     const pace = row.ply >= 1 ? paceForClock(row.baseMs, row.incMs) : null;
-    if (pace && row.result) {
-      try {
-        row.ratingFor = rateGame(db, {
-          pace,
-          whiteId: row.whiteId,
-          blackId: row.blackId,
-          result: row.result,
-          now,
-          whiteName: row.whiteName,
-          blackName: row.blackName,
-        });
-      } catch (err) {
-        console.error('[rating]', err && err.message ? err.message : err);
-        row.ratingFor = null;
+    const rated = Boolean(pace && row.result);
+    row.ratingFor = null;
+    row.ratingPending = rated;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (rated) {
+        row.ratingFor = rateRow(row, pace, now);
+        row.ratingPending = false;
       }
+      save(row);
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
+      console.error('[rating]', err && err.message ? err.message : err);
+      row.ratingFor = null;
+      row.ratingPending = rated;
+      save(row);
     }
     if (row.ply >= 1) {
       try {
@@ -221,6 +233,37 @@ export function createLive(db) {
     }
     broadcast(row, now);
     forgetActive(row);
+  }
+
+  function rateRow(row, pace, now) {
+    return rateGame(db, {
+      pace,
+      whiteId: row.whiteId,
+      blackId: row.blackId,
+      result: row.result,
+      now,
+      whiteName: row.whiteName,
+      blackName: row.blackName,
+    });
+  }
+
+  function retryRatings(now) {
+    for (const stored of pendingRatingsStmt.all()) {
+      const pace = paceForClock(stored.base_ms, stored.inc_ms);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (ratingDoneStmt.run(stored.id).changes === 1 && pace) {
+          rateRow({
+            whiteId: stored.white_id, blackId: stored.black_id, result: stored.result,
+            whiteName: stored.white_name, blackName: stored.black_name,
+          }, pace, stored.updated_at || now);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
+        console.error('[rating retry]', err && err.message ? err.message : err);
+      }
+    }
   }
 
   function stopClock(row, now) {
@@ -269,7 +312,8 @@ export function createLive(db) {
         gameJson: stored.game_json,
         wMs: stored.w_ms,
         bMs: stored.b_ms,
-        turnStartedAt: stored.turn_started_at,
+        // The clock resumes from server start, so downtime is not charged.
+        turnStartedAt: stored.turn_started_at == null ? null : now,
         status: 'live',
         result: null,
         resultReason: null,
@@ -386,7 +430,16 @@ export function createLive(db) {
     }
   }
 
+  // Starts a game unless either player is already in one. Open seeks are
+  // cancelled, and a player without a connected socket starts on the abort
+  // clock right away instead of keeping a stale disconnect time.
   function startGame(waiting, joining, now) {
+    if (gameFor(waiting.userId) || gameFor(joining.userId)) return null;
+    for (const id of [waiting.userId, joining.userId]) {
+      seeks.delete(id);
+      if (sockets.has(id)) disconnectedAt.delete(id);
+      else disconnectedAt.set(id, now);
+    }
     endRematches(waiting.userId);
     endRematches(joining.userId);
     const seats = assignColors(waiting, joining);
@@ -421,6 +474,7 @@ export function createLive(db) {
     remember(row);
     save(row);
     broadcast(row, now);
+    return row;
   }
 
   function handleChat(row, userId, msg, now) {
@@ -563,16 +617,29 @@ export function createLive(db) {
     send(opponentId, { type: 'rematch', gameId, state: 'incoming', username: myName });
   }
 
+  function disconnect(userId, sendFn, now = Date.now()) {
+    const seat = sockets.get(userId);
+    if (!seat || seat.send !== sendFn) return;
+    sockets.delete(userId);
+    seeks.delete(userId);
+    endRematches(userId);
+    const row = gameFor(userId);
+    if (!row) return;
+    disconnectedAt.set(userId, now);
+    broadcast(row, now);
+  }
+
+  function closeSeat(seat, error) {
+    try { seat.send({ type: 'error', error }); } catch { /* The socket may already be closed. */ }
+    try { if (seat.close) seat.close(); } catch { /* Closing is optional for tests. */ }
+  }
+
   return {
     connect(user, sendFn, closeFn) {
       const prev = sockets.get(user.id);
       sockets.set(user.id, { send: sendFn, user, close: typeof closeFn === 'function' ? closeFn : null });
       disconnectedAt.delete(user.id);
-      if (prev && prev.send !== sendFn) {
-        try {
-          prev.send({ type: 'error', error: 'This account is open in another window. This window was disconnected.' });
-        } catch { /* The previous socket may already be closed. */ }
-      }
+      if (prev && prev.send !== sendFn) closeSeat(prev, 'This account is open in another window. This window was disconnected.');
       const live = gameFor(user.id);
       const now = Date.now();
       if (live) broadcast(live, now);
@@ -586,16 +653,26 @@ export function createLive(db) {
       });
     },
 
-    disconnect(userId, sendFn, now = Date.now()) {
+    disconnect,
+
+    /** True when sendFn belongs to the user's current socket. */
+    owns(userId, sendFn) {
       const seat = sockets.get(userId);
-      if (!seat || seat.send !== sendFn) return;
-      sockets.delete(userId);
-      seeks.delete(userId);
-      endRematches(userId);
-      const row = gameFor(userId);
-      if (!row) return;
-      disconnectedAt.set(userId, now);
-      broadcast(row, now);
+      return Boolean(seat && seat.send === sendFn);
+    },
+
+    /**
+     * Closes the user's socket after its session was deleted. `only` limits it
+     * to one session and `except` keeps one session open.
+     */
+    signOut(userId, { only = null, except = null } = {}, now = Date.now()) {
+      const seat = sockets.get(userId);
+      if (!seat) return;
+      const sessionId = seat.user && seat.user.sessionId;
+      if (only != null && sessionId !== only) return;
+      if (except != null && sessionId === except) return;
+      disconnect(userId, seat.send, now);
+      closeSeat(seat, 'You were signed out. Sign in again to play.');
     },
 
     retire(userId, now = Date.now()) {
@@ -650,7 +727,6 @@ export function createLive(db) {
           send(user.id, { type: 'seeking', seek: { baseMs: mine.baseMs, incMs: mine.incMs, color: mine.color, label: mine.label } });
           return;
         }
-        seeks.delete(waiting.userId);
         startGame(waiting, mine, now);
         return;
       }
@@ -788,19 +864,20 @@ export function createLive(db) {
       if (spec.color !== 'w' && spec.color !== 'b' && spec.color !== 'random') {
         return { error: 'Choose White, Black or Random.' };
       }
-      seeks.delete(from.id);
-      seeks.delete(to.id);
       const otherColor = spec.color === 'w' ? 'b' : spec.color === 'b' ? 'w' : 'random';
-      startGame(
+      const row = startGame(
         { userId: from.id, username: from.username, baseMs: preset.baseMs, incMs: preset.incMs, color: spec.color },
         { userId: to.id, username: to.username, baseMs: preset.baseMs, incMs: preset.incMs, color: otherColor },
         now,
       );
-      const row = gameFor(from.id);
       return { id: row ? row.id : null };
     },
 
     tick(now = Date.now()) {
+      if (now - lastRatingRetry >= RATING_RETRY_MS) {
+        lastRatingRetry = now;
+        retryRatings(now);
+      }
       for (const row of [...games.values()]) {
         if (row.status !== 'live') continue;
         if (row.turnStartedAt != null) {

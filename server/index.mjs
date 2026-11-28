@@ -164,6 +164,7 @@ async function handle(req, res, db, hub) {
   if (req.method === 'POST' && pathName === '/api/auth/logout') {
     const user = requireUser(db, req);
     logout(db, user.sessionId);
+    hub.signOut(user.id, { only: user.sessionId });
     send(res, 200, { ok: true });
     return;
   }
@@ -176,6 +177,7 @@ async function handle(req, res, db, hub) {
   if (req.method === 'POST' && pathName === '/api/auth/password/confirm') {
     const user = requireUser(db, req);
     send(res, 200, confirmPasswordChange(db, user.id, await readJson(req, MAX_AUTH_BYTES), Date.now(), user.sessionId));
+    hub.signOut(user.id, { except: user.sessionId });
     return;
   }
   if (req.method === 'POST' && pathName === '/api/auth/recover') {
@@ -184,7 +186,9 @@ async function handle(req, res, db, hub) {
     return;
   }
   if (req.method === 'POST' && pathName === '/api/auth/recover/confirm') {
-    send(res, 200, confirmPasswordRecovery(db, await readJson(req, MAX_AUTH_BYTES)));
+    const { userId } = confirmPasswordRecovery(db, await readJson(req, MAX_AUTH_BYTES));
+    hub.signOut(userId);
+    send(res, 200, { ok: true });
     return;
   }
   if (req.method === 'POST' && pathName === '/api/auth/email') {
@@ -431,6 +435,11 @@ function attachSocket(ws, db, hub) {
       clearTimeout(helloTimer);
       sendFn = (payload) => safeSend(ws, payload);
       hub.connect(user, sendFn, () => { try { ws.close(); } catch { /* The socket may already be closed. */ } });
+      return;
+    }
+    // A replaced or signed-out socket may still deliver a message before it closes.
+    if (ws.readyState !== ws.OPEN || !hub.owns(user.id, sendFn)) {
+      ws.close();
       return;
     }
     try { hub.command(user, msg, Date.now()); } catch (err) {

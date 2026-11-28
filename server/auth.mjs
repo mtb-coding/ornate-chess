@@ -79,6 +79,25 @@ function dropPending(db, userId, purpose) {
   db.prepare('DELETE FROM password_resets WHERE user_id = ? AND purpose = ?').run(userId, purpose);
 }
 
+// Checks the gap and stores the code in one transaction with no await in
+// between, so two requests at the same time cannot both pass the wait.
+function claimCode(db, userId, pending) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    assertCodeGap(db, userId, pending.now);
+    storePending(db, userId, pending);
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
+    throw err;
+  }
+}
+
+// Removes a code after its email failed, unless a newer code replaced it.
+function dropCode(db, userId, purpose, code) {
+  db.prepare('DELETE FROM password_resets WHERE user_id = ? AND purpose = ? AND code_hash = ?').run(userId, purpose, codeHash(code));
+}
+
 function pendingRow(db, userId, purpose, now) {
   const row = db.prepare('SELECT email, code_hash, next_hash, expires_at, attempts, purpose, reuse FROM password_resets WHERE user_id = ? AND purpose = ?').get(userId, purpose);
   if (!row) throw new HttpError(400, 'Ask for a confirmation code first.');
@@ -216,10 +235,9 @@ export async function requestPasswordChange(db, userId, body, now = Date.now(), 
   if (body && typeof body.email === 'string' && body.email.trim() && checkEmail(body.email) !== email) {
     throw new HttpError(400, 'The confirmation code is sent to the email saved when the account was created.');
   }
-  assertCodeGap(db, userId, now);
   const nextHash = await hash(next, ARGON);
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
-  storePending(db, userId, { email, nextHash, purpose: 'password', code, now });
+  claimCode(db, userId, { email, nextHash, purpose: 'password', code, now });
   try {
     const sent = await sendMail({
       to: email,
@@ -236,7 +254,7 @@ export async function requestPasswordChange(db, userId, body, now = Date.now(), 
     if (options.preview && sent.delivery === 'saved') response.preview = code;
     return response;
   } catch (err) {
-    dropPending(db, userId, 'password');
+    dropCode(db, userId, 'password', code);
     throw err;
   }
 }
@@ -292,7 +310,7 @@ export async function requestPasswordRecovery(db, body, now = Date.now()) {
     });
     return recoverResponse();
   } catch (err) {
-    dropPending(db, row.id, 'recover');
+    dropCode(db, row.id, 'recover', code);
     throw err;
   }
 }
@@ -317,7 +335,7 @@ export function confirmPasswordRecovery(db, body, now = Date.now()) {
     try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
     throw err;
   }
-  return { ok: true };
+  return { ok: true, userId: rowUser.id };
 }
 
 export async function requestEmailChange(db, userId, body, now = Date.now(), options = {}) {
@@ -330,9 +348,8 @@ export async function requestEmailChange(db, userId, body, now = Date.now(), opt
   const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
   if (!email) throw new HttpError(400, 'This account has no email address, so the address cannot be changed.');
   if (nextEmail === email) throw new HttpError(400, 'That is already the email on this account.');
-  assertCodeGap(db, userId, now);
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
-  storePending(db, userId, { email: nextEmail, nextHash: row.password_hash, purpose: 'email', code, now });
+  claimCode(db, userId, { email: nextEmail, nextHash: row.password_hash, purpose: 'email', code, now });
   try {
     const sent = await sendMail({
       to: email,
@@ -349,7 +366,7 @@ export async function requestEmailChange(db, userId, body, now = Date.now(), opt
     if (options.preview && sent.delivery === 'saved') response.preview = code;
     return response;
   } catch (err) {
-    dropPending(db, userId, 'email');
+    dropCode(db, userId, 'email', code);
     throw err;
   }
 }

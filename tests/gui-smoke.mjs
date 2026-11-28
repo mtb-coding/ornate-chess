@@ -36,7 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(name, ok, detail = '') { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); }
 async function step(name, fn) { try { await fn(); } catch (err) { check(name, false, err.message.split('\n')[0]); } }
 async function ensureBotSetup() {
-  if (await page.$('.setup-card') || await page.$('.game-root')) return;
+  if (await page.$('.setup-card #setup-level') || await page.$('.game-root')) return;
   const bot = await page.$('[data-play="bot"]');
   if (!bot) return;
   await bot.click();
@@ -477,8 +477,15 @@ await step('custom clock', async () => {
   const clocks = await page.$$eval('.pb-clock', (e) => e.map((x) => x.textContent));
   check('a custom 7+3 clock shows 7:00 for both players', clocks.length === 2 && clocks.every((c) => c === '7:00'), clocks.join(' / '));
   const inc = await page.evaluate(() => window.__chess.controller.clock.snapshot());
-  check('the custom increment is used for the game', inc.incMs === 3000 && inc.wMs === 420000 && inc.bMs === 420000, JSON.stringify(inc));
+  check('the custom increment is used for the game', inc.incMs === 3000 && inc.wMs <= 420000 && inc.wMs > 410000 && inc.bMs === 420000, JSON.stringify(inc));
+  check('the clock runs for White before the first move', await page.evaluate(() => window.__chess.controller.clock.running === 'w'));
   await clickMove('e2', 'e4'); await sleep(300);
+  const first = await page.evaluate(() => window.__chess.controller.clock.snapshot());
+  check('the first move gets the increment', first.wMs > 420000 && first.wMs <= 423000, JSON.stringify(first));
+  await sleep(1200);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  const left = await page.evaluate(() => JSON.parse(localStorage.getItem('ornate-chess:autosave') || 'null'));
+  check('leaving the page saves the time used on the current turn', left && left.clock && left.clock.bMs <= 418900 && left.game.uci.length === 1, JSON.stringify(left && left.clock));
   await page.click('.game-root [data-act="new"]'); await sleep(300);
   if (await page.$('dialog[open] .btn.primary')) { await page.click('dialog[open] .btn.primary'); await sleep(300); }
   await page.waitForSelector('.setup-card [data-setup="custom"]');

@@ -286,6 +286,10 @@ export function openDatabase(file = DEFAULT_DB_PATH) {
     }
     version = 13;
   }
+  if (version < 14) {
+    addColumn(db, 'live_games', 'rating_pending', 'rating_pending INTEGER NOT NULL DEFAULT 0');
+    version = 14;
+  }
   db.exec(`PRAGMA user_version = ${version}`);
   return db;
 }
