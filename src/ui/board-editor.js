@@ -13,6 +13,7 @@ import {
   moveSetupPiece,
   placePiece,
   setSetupCastle,
+  setSetupCounts,
   setSetupEp,
   setSetupSide,
   setupFen,
@@ -35,6 +36,17 @@ function trayRow(color) {
   return `<div class="editor-row" role="group" aria-label="${name} pieces">${TYPES.map((type) => `<button class="editor-piece" type="button" data-tray data-color="${color}" data-type="${type}" aria-label="${name} ${PIECE_NAMES[type]}" aria-pressed="false"></button>`).join('')}</div>`;
 }
 
+/** A sentence for the toast when an en passant mark is left out of the FEN, or ''. */
+function droppedEp(fen, from = null) {
+  const field = fen.split(/\s+/)[3];
+  const state = from || (() => { try { return setupFromFen(fen); } catch { return null; } })();
+  if (!state) return '';
+  const marked = from ? from.ep != null : field && field !== '-';
+  if (!marked || setupFen(state).split(' ')[3] !== '-') return '';
+  const side = state.side === 'w' ? 'Black' : 'White';
+  return ` The en passant mark was left out, because it counts only when ${side} is to move.`;
+}
+
 export function mountEditor(host, { fen, onAnalyze, onCancel }) {
   let state;
   try { state = setupFromFen(fen); } catch { state = startSetup(); }
@@ -52,7 +64,7 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
             <div class="board-coords files bottom" aria-hidden="true"></div>
             <div class="board-coords ranks left" aria-hidden="true"></div>
             <div class="board-coords ranks right" aria-hidden="true"></div>
-            <div class="board" role="grid" aria-label="Position editor. Drag a piece to another square, or drag it off the board to remove it."></div>
+            <div class="board" role="grid" aria-label="Position editor. Drag a piece to another square, or drag it off the board to remove it. With the keyboard, use the arrow keys to move between squares, Enter to place or select, and Delete to remove a piece."></div>
           </div>
         </div>
       </div>
@@ -83,6 +95,13 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
           <p class="editor-label" id="editor-ep-label">En passant</p>
           <select id="editor-ep" class="field" aria-labelledby="editor-ep-label" aria-describedby="editor-ep-help"></select>
           <p class="help" id="editor-ep-help">Move a pawn two squares from its starting square, or pick the empty square it passed. Who is to move stays as you set it. The capture applies once that side is to move. You can also click that empty square. Clear it by choosing “No en passant capture”.</p>
+          <div class="editor-counts">
+            <label for="editor-half">Moves since a capture or pawn move</label>
+            <input id="editor-half" class="field" type="number" min="0" max="999" inputmode="numeric">
+            <label for="editor-full">Move number</label>
+            <input id="editor-full" class="field" type="number" min="1" max="9999" inputmode="numeric">
+          </div>
+          <p class="help">Placing or moving a piece sets the first number back to 0. A game with 100 or more cannot be analyzed, because it would already be drawn.</p>
           <div class="btn-row">
             <button class="btn small" type="button" data-editor="flip">${ICONS.flip}<span>Flip board</span></button>
             <button class="btn small" type="button" data-editor="start">${ICONS.retry}<span>Starting position</span></button>
@@ -148,6 +167,7 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
         cell.dataset.piece = key;
         cell.innerHTML = p ? `<span class="piece">${pieceSvg(pieceSet, p.color, p.type)}</span>` : '';
       }
+      cell.tabIndex = sq === focusSq ? 0 : -1;
       cell.classList.toggle('selected', selected === sq);
       cell.classList.toggle('movable', !!p);
       cell.classList.toggle('ep-mark', state.ep === sq);
@@ -182,6 +202,10 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
       ep.innerHTML = `<option value="">No en passant capture</option>${choices.map((c) => `<option value="${c.sq}">${sqName(c.sq)}</option>`).join('')}`;
     }
     ep.value = choices.some((c) => c.sq === state.ep) ? String(state.ep) : '';
+    for (const [id, value] of [['editor-half', state.halfmove], ['editor-full', state.fullmove]]) {
+      const input = host.querySelector(`#${id}`);
+      if (document.activeElement !== input) input.value = String(value);
+    }
     const fenInput = host.querySelector('#editor-fen');
     if (document.activeElement !== fenInput) fenInput.value = setupFen(state);
     const status = host.querySelector('.editor-status');
@@ -210,6 +234,29 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
   function onBoard(x, y) {
     const rect = boardEl.getBoundingClientRect();
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  // One click or key press: choose a tool, place, move, remove or set en passant.
+  function tap(start) {
+    if (start.fromTray) {
+      const same = tool && tool !== 'trash' && tool.color === start.fromTray.color && tool.type === start.fromTray.type;
+      tool = same ? null : start.fromTray;
+      selected = null;
+    } else if (start.fromTrash) {
+      tool = tool === 'trash' ? null : 'trash';
+      selected = null;
+    } else if (start.fromSq != null) {
+      if (tool === 'trash') state = placePiece(state, start.fromSq, null);
+      else if (tool) state = placePiece(state, start.fromSq, tool);
+      else if (selected != null && selected !== start.fromSq) {
+        state = moveSetupPiece(state, selected, start.fromSq);
+        selected = null;
+      } else if (state.squares[start.fromSq]) selected = selected === start.fromSq ? null : start.fromSq;
+      else if (selected == null && (state.ep === start.fromSq || epCandidates(state).some((c) => c.sq === start.fromSq))) {
+        state = setSetupEp(state, state.ep === start.fromSq ? null : start.fromSq);
+      } else selected = null;
+    }
+    paint();
   }
 
   host.addEventListener('pointerdown', (event) => {
@@ -244,28 +291,7 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
       const origin = boardEl.querySelector('.drag-origin');
       if (origin) origin.classList.remove('drag-origin');
       if (ev.type === 'pointercancel') return;
-      if (!start.dragged) {
-        if (start.fromTray) {
-          const same = tool && tool !== 'trash' && tool.color === start.fromTray.color && tool.type === start.fromTray.type;
-          tool = same ? null : start.fromTray;
-          selected = null;
-        } else if (start.fromTrash) {
-          tool = tool === 'trash' ? null : 'trash';
-          selected = null;
-        } else if (start.fromSq != null) {
-          if (tool === 'trash') state = placePiece(state, start.fromSq, null);
-          else if (tool) state = placePiece(state, start.fromSq, tool);
-          else if (selected != null && selected !== start.fromSq) {
-            state = moveSetupPiece(state, selected, start.fromSq);
-            selected = null;
-          } else if (state.squares[start.fromSq]) selected = selected === start.fromSq ? null : start.fromSq;
-          else if (selected == null && (state.ep === start.fromSq || epCandidates(state).some((c) => c.sq === start.fromSq))) {
-            state = setSetupEp(state, state.ep === start.fromSq ? null : start.fromSq);
-          } else selected = null;
-        }
-        paint();
-        return;
-      }
+      if (!start.dragged) { tap(start); return; }
       const target = squareAt(ev.clientX, ev.clientY);
       const droppingOnTrash = !!(document.elementFromPoint(ev.clientX, ev.clientY) || { closest() { return null; } }).closest?.('[data-trash]');
       if (start.fromTray && target != null) state = placePiece(state, target, start.fromTray);
@@ -311,6 +337,53 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
     source.addEventListener('pointercancel', end);
   });
 
+  // Keyboard: arrows move between squares, Enter or Space acts like a click, Delete removes a piece.
+  let focusSq = 0;
+  function focusCell(sq) {
+    focusSq = sq;
+    const cell = cells.find((c) => +c.dataset.sq === sq);
+    cells.forEach((c) => { c.tabIndex = c === cell ? 0 : -1; });
+    if (cell) cell.focus();
+  }
+  boardEl.addEventListener('focusin', (event) => {
+    const cell = event.target.closest('.sq');
+    if (!cell) return;
+    focusSq = +cell.dataset.sq;
+    cells.forEach((c) => { c.tabIndex = c === cell ? 0 : -1; });
+  });
+  boardEl.addEventListener('keydown', (event) => {
+    const cell = event.target.closest('.sq');
+    if (!cell) return;
+    const sq = +cell.dataset.sq;
+    const i = cells.indexOf(cell);
+    let row = Math.floor(i / 8);
+    let col = i % 8;
+    const cellSq = (r, c) => +cells[r * 8 + c].dataset.sq;
+    switch (event.key) {
+      case 'ArrowUp': row = Math.max(0, row - 1); break;
+      case 'ArrowDown': row = Math.min(7, row + 1); break;
+      case 'ArrowLeft': col = Math.max(0, col - 1); break;
+      case 'ArrowRight': col = Math.min(7, col + 1); break;
+      case 'Home': col = 0; break;
+      case 'End': col = 7; break;
+      case 'Enter': case ' ':
+        event.preventDefault(); event.stopPropagation();
+        tap({ fromSq: sq, fromTray: null, fromTrash: false });
+        focusCell(sq);
+        return;
+      case 'Delete': case 'Backspace':
+        event.preventDefault(); event.stopPropagation();
+        if (state.squares[sq]) { state = placePiece(state, sq, null); selected = null; paint(); }
+        return;
+      case 'Escape':
+        if (selected != null) { event.stopPropagation(); selected = null; paint(); }
+        return;
+      default: return;
+    }
+    event.preventDefault(); event.stopPropagation();
+    focusCell(cellSq(row, col));
+  });
+
   boardEl.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     const cell = event.target.closest('.sq');
@@ -325,11 +398,20 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
     if (t.name === 'editor-side') state = setSetupSide(state, t.value);
     else if (t.dataset.castle) state = setSetupCastle(state, t.dataset.castle, t.checked);
     else if (t.id === 'editor-ep') state = setSetupEp(state, t.value === '' ? null : +t.value);
+    else if (t.id === 'editor-half' || t.id === 'editor-full') {
+      state = setSetupCounts(state, { halfmove: Number(host.querySelector('#editor-half').value), fullmove: Number(host.querySelector('#editor-full').value) });
+    }
     else return;
     paint();
   });
 
   host.addEventListener('click', (event) => {
+    // A click with no pointer behind it comes from the keyboard. Pointer presses are handled on pointerdown.
+    const toolButton = event.detail === 0 ? event.target.closest('[data-tray], [data-trash]') : null;
+    if (toolButton) {
+      tap({ fromSq: null, fromTray: toolButton.dataset.tray !== undefined ? { color: toolButton.dataset.color, type: toolButton.dataset.type } : null, fromTrash: toolButton.dataset.trash !== undefined });
+      return;
+    }
     const button = event.target.closest('[data-editor]');
     if (!button || button.disabled) return;
     const act = button.dataset.editor;
@@ -338,10 +420,11 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
     else if (act === 'flip') { orientation = orientation === 'w' ? 'b' : 'w'; layout(); }
     else if (act === 'load') {
       try {
-        state = setupFromFen(host.querySelector('#editor-fen').value.trim());
+        const text = host.querySelector('#editor-fen').value.trim();
+        state = setupFromFen(text);
         tool = null;
         selected = null;
-        toast('The position was loaded.');
+        toast(`The position was loaded.${droppedEp(text)}`);
       } catch (err) {
         toast(String(err && err.message || 'That FEN could not be loaded.').replace(/^Invalid FEN:\s*/, ''));
         return;
@@ -349,10 +432,18 @@ export function mountEditor(host, { fen, onAnalyze, onCancel }) {
     } else if (act === 'analyze') {
       const problems = setupProblems(state);
       if (problems.length) { toast(problems[0]); return; }
-      onAnalyze(setupFen(state));
+      const fen = setupFen(state);
+      onAnalyze(fen, droppedEp(fen, state));
       return;
     } else if (act === 'cancel') { onCancel(); return; }
     paint();
+  });
+
+  // Escape closes the editor from any control, including the FEN field and the en passant list.
+  host.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    onCancel();
   });
 
   const unsub = onSettings((next) => {

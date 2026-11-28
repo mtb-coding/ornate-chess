@@ -97,6 +97,7 @@
 .editor-piece.is-selected, .editor-trash.is-selected { border-color: var(--gold-bright); box-shadow: inset 0 0 0 3px var(--gold); }
 .editor-trash.is-drop { border-style: dashed; border-color: var(--gold-bright); outline: 2px dashed var(--gold); outline-offset: 2px; }
 .editor-piece:focus-visible, .editor-trash:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.editor-counts { display: grid; grid-template-columns: 1fr 6rem; gap: 6px 12px; align-items: center; margin: 0 0 8px; }
 .castle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .editor-layout input.field { min-width: 0; font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; font-size: .8rem; }
 .editor-status { margin-top: 8px; }

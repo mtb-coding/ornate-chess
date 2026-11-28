@@ -51,7 +51,7 @@ function addPace(id, pace, rating, deviation) {
   );
 }
 
-test('a short or ordinary game is not marked', () => {
+await test('a short or ordinary game is not marked', () => {
   assert.equal(assessColor(stretch('w', 14, 14), 'w').flagged, false);
   assert.equal(assessColor(stretch('w', 15, 10), 'w').flagged, false);
   assert.equal(assessColor(stretch('w', 15, 15, 20), 'w').flagged, false);
@@ -59,7 +59,7 @@ test('a short or ordinary game is not marked', () => {
   assert.equal(assessColor(bookish, 'w').flagged, false);
 });
 
-test('fifteen near-perfect moves outside the opening are marked', () => {
+await test('fifteen near-perfect moves outside the opening are marked', () => {
   const report = assessColor(stretch('b', 15, 14), 'b');
   assert.equal(report.flagged, true);
   assert.equal(report.moves, 15);
@@ -67,7 +67,7 @@ test('fifteen near-perfect moves outside the opening are marked', () => {
   assert.equal(assessColor(stretch('b', 15, 14), 'w').flagged, false);
 });
 
-test('each pace has its own list, and two marks hide only that pace', () => {
+await test('each pace has its own list, and two marks hide only that pace', () => {
   addUser('ada', 'Ada');
   addUser('bea', 'Bea');
   addUser('cy', 'Cy');

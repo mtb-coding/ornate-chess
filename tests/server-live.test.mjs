@@ -22,7 +22,7 @@ function last(player, type) {
   return null;
 }
 
-test('colour pairing keeps a requested side and gives the waiting player White when both are random', () => {
+await test('colour pairing keeps a requested side and gives the waiting player White when both are random', () => {
   assert.equal(colorsFit('w', 'w'), false);
   assert.equal(colorsFit('w', 'b'), true);
   assert.equal(colorsFit('random', 'w'), true);
@@ -32,7 +32,7 @@ test('colour pairing keeps a requested side and gives the waiting player White w
   assert.equal(assignColors({ userId: 'a', color: 'random' }, { userId: 'b', color: 'random' }).white.userId, 'a');
 });
 
-test('two players are paired, a move is checked, and the clock gains its increment', () => {
+await test('two players are paired, a move is checked, and the clock gains its increment', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Ada');
@@ -59,7 +59,7 @@ test('two players are paired, a move is checked, and the clock gains its increme
   db.close();
 });
 
-test('the same requested colour does not match, and an unknown time control is refused', () => {
+await test('the same requested colour does not match, and an unknown time control is refused', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const a = seat('Cara');
@@ -75,7 +75,7 @@ test('the same requested colour does not match, and an unknown time control is r
   db.close();
 });
 
-test('checkmate, resignation and an agreed draw finish the game', () => {
+await test('checkmate, resignation and an agreed draw finish the game', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Eve');
@@ -126,7 +126,7 @@ test('checkmate, resignation and an agreed draw finish the game', () => {
   db.close();
 });
 
-test('a clock flags the side to move, and a late move does not count', () => {
+await test('a clock flags the side to move, and a late move does not count', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Kim');
@@ -147,7 +147,7 @@ test('a clock flags the side to move, and a late move does not count', () => {
   db.close();
 });
 
-test('leaving before a move cancels the game, and leaving later forfeits it', () => {
+await test('leaving before a move cancels the game, and leaving later forfeits it', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Mia');
@@ -179,7 +179,7 @@ test('leaving before a move cancels the game, and leaving later forfeits it', ()
   db.close();
 });
 
-test('a finished game updates only its pace, and an abort does not', () => {
+await test('a finished game updates only its pace, and an abort does not', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('RaeW');
@@ -251,7 +251,7 @@ test('a finished game updates only its pace, and an abort does not', () => {
   db.close();
 });
 
-test('cancelling a search does not start a game', () => {
+await test('cancelling a search does not start a game', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const a = seat('Quin');
@@ -329,7 +329,7 @@ await test('a socket session can sign in, match and play a move', async () => {
   }
 });
 
-test('a rematch swaps the colours, keeps the clock, and can be declined', () => {
+await test('a rematch swaps the colours, keeps the clock, and can be declined', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Eve');
@@ -383,7 +383,7 @@ test('a rematch swaps the colours, keeps the clock, and can be declined', () => 
   db.close();
 });
 
-test('deleting an account resigns a started game and aborts a game with no moves', () => {
+await test('deleting an account resigns a started game and aborts a game with no moves', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Ned');
@@ -466,7 +466,7 @@ await test('deleting an account over HTTP ends the live game and removes the rat
   }
 });
 
-test('a premove costs 0.1 seconds, an illegal one is dropped, and five is the limit', () => {
+await test('a premove costs 0.1 seconds, an illegal one is dropped, and five is the limit', () => {
   const db = openDatabase(':memory:');
   const live = createLive(db);
   const white = seat('Nia');

@@ -55,7 +55,8 @@ const OUT_OF_BUDGET = Symbol('mate-search-budget');
 
 /**
  * Does playing `uci` still force mate in `mateInN` player moves for the side
- * to move? Returns false when the proof needs more than `nodes` positions.
+ * to move? After the first move, every reply must lead to a forced mate in the
+ * remaining moves. Returns false when the proof needs more than `nodes` positions.
  */
 export function isMatingAlternative(startFen, playedUci, mateInN, nodes = MATE_SEARCH_NODES) {
   let pos = Position.fromFen(startFen);
@@ -64,7 +65,10 @@ export function isMatingAlternative(startFen, playedUci, mateInN, nodes = MATE_S
   pos = pos.makeMove(first);
   if (mateInN === 1) return pos.isCheckmate();
   try {
-    return forcesMate(pos, mateInN - 1, { left: nodes });
+    const budget = { left: nodes };
+    const replies = pos.legalMoves();
+    if (replies.length === 0) return pos.isCheckmate();
+    return replies.every((reply) => forcesMate(visit(pos, reply, budget), mateInN - 1, budget));
   } catch (err) {
     if (err === OUT_OF_BUDGET) return false;
     throw err;

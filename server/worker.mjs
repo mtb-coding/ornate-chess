@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { constants, setPriority } from 'node:os';
 import { DEFAULT_DB_PATH, openDatabase, purgeExpired } from './db.mjs';
-import { claimJob, ensureBackup, failJob, finishJob, runBackup, runReview } from './jobs.mjs';
+import { STALE_MS, claimJob, ensureBackup, failJob, finishJob, runBackup, runReview, touchJob } from './jobs.mjs';
 import { REVIEW_DEPTH } from '../src/review.js';
 import { createNodeEngine } from './stockfish-process.mjs';
 
@@ -27,11 +27,21 @@ function analyser() {
   });
 }
 
+let busy = false;
+
 async function tick() {
+  // The next check waits for the previous one, however long it runs.
+  if (busy) return;
+  busy = true;
+  try { await runOne(); } finally { busy = false; }
+}
+
+async function runOne() {
   try { purgeExpired(db); } catch (err) { console.error('[jobs]', err && err.message ? err.message : err); }
   ensureBackup(db);
   const job = claimJob(db);
   if (!job) return;
+  const beat = setInterval(() => { try { touchJob(db, job.id); } catch { /* the next beat tries again */ } }, STALE_MS / 4);
   try {
     let result;
     if (job.kind === 'backup') result = runBackup(db, { directory: backupDir });
@@ -42,6 +52,8 @@ async function tick() {
   } catch (err) {
     const status = failJob(db, job.id, err);
     console.error(`[jobs] ${job.kind} ${status}: ${err && err.message ? err.message : err}`);
+  } finally {
+    clearInterval(beat);
   }
 }
 

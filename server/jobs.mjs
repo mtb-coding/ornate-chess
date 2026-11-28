@@ -9,7 +9,7 @@ import { saveGameReview } from './reviews.mjs';
 
 export const JOB_KINDS = ['backup', 'review'];
 const MAX_ATTEMPTS = 3;
-const STALE_MS = 10 * 60 * 1000;
+export const STALE_MS = 10 * 60 * 1000;
 
 export function enqueueJob(db, { kind, payload = {}, now = Date.now(), runAfter = now } = {}) {
   if (!JOB_KINDS.includes(kind)) throw new Error('That background job is not known.');
@@ -46,6 +46,11 @@ export function claimJob(db, now = Date.now()) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+/** Marks a running job as alive, so a long review is not taken for a dead one and started again. */
+export function touchJob(db, id, now = Date.now()) {
+  db.prepare(`UPDATE jobs SET updated_at = ? WHERE id = ? AND status = 'running'`).run(now, id);
 }
 
 export function finishJob(db, id, result, now = Date.now()) {

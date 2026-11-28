@@ -255,6 +255,7 @@ export class GameController {
     this.render();
     // The clock runs from the start of the game, as it does online, so the first move also gets the increment.
     if (this.clock && !this.over && !this.clock.running) this.clock.start(this.game.position.turn);
+    this.markClock(false);
     if (this.clock && !this.onLeave) {
       this.onLeave = (e) => { if (e.type === 'pagehide' || document.visibilityState === 'hidden') this.saveClockOnLeave(); };
       window.addEventListener('pagehide', this.onLeave);
@@ -262,6 +263,26 @@ export class GameController {
     }
     this.maybeBotMove();
     this.refreshEval();
+  }
+
+  /**
+   * Remembers both clock banks as they were when the turn at the current ply
+   * began, so Undo and Redo can put the clock back. Later entries are dropped
+   * when a new move is played.
+   */
+  markClock(replace) {
+    if (!this.clock) return;
+    const ply = this.game.moves.length;
+    if (!this.clockAt) this.clockAt = [];
+    if (replace) this.clockAt.length = ply;
+    if (!this.clockAt[ply]) this.clockAt[ply] = { wMs: this.clock.ms.w, bMs: this.clock.ms.b };
+  }
+
+  restoreClock() {
+    if (!this.clock) return;
+    const saved = this.clockAt && this.clockAt[this.game.moves.length];
+    if (saved) this.clock.restore(saved, this.game.result() ? null : this.game.position.turn);
+    else if (!this.game.result()) { this.clock.stop(); this.clock.start(this.game.position.turn); }
   }
 
   /**
@@ -646,7 +667,7 @@ export class GameController {
     this.board.setArrows([]);
     this.board.setPosition(this.position, { lastMove: played, animate: true });
     if (settings().sound) sfx(soundForMove(played, this.position));
-    if (this.clock && !this.game.result()) { this.clock.stop(); this.clock.start(this.game.position.turn); }
+    this.restoreClock();
     this.afterChange();
   }
 
@@ -665,13 +686,14 @@ export class GameController {
 
   applyMove(move, byUser, clockMode = 'normal') {
     const mover = this.game.position.turn;
-    if (!this.game.play(move)) { if (settings().sound) sfx('illegal'); toast('That move is not legal in this position.'); this.board.setPosition(this.position, { lastMove: this.game.moves[this.viewPly - 1] || null }); return false; }
+    if (!this.game.play(move, this.mode === 'analysis' ? { force: true } : undefined)) { if (settings().sound) sfx('illegal'); toast('That move is not legal in this position.'); this.board.setPosition(this.position, { lastMove: this.game.moves[this.viewPly - 1] || null }); return false; }
     this.viewPly = this.game.moves.length;
     const played = this.game.moves[this.viewPly - 1];
     this.board.setArrows([]);
     this.board.setPosition(this.position, { lastMove: played, animate: !byUser || true });
     if (settings().sound) sfx(soundForMove(played, this.position));
     if (this.clock && !this.game.result() && clockMode !== 'none') this.clock.switchAfterMove(mover);
+    this.markClock(true);
     this.afterChange();
     if (this.mode === 'bot' && mover === this.botColor) this.playQueuedPremove();
     else this.maybeBotMove();
@@ -793,7 +815,7 @@ export class GameController {
     this.viewPly = this.game.moves.length;
     this.board.setArrows([]);
     this.board.setPosition(this.position, { lastMove: this.game.moves[this.viewPly - 1] || null });
-    if (this.clock && !this.game.result()) { this.clock.stop(); this.clock.start(this.game.position.turn); }
+    this.restoreClock();
     this.render(); this.autosave(); this.refreshEval();
     this.maybeBotMove();
   }

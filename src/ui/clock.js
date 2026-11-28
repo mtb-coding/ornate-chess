@@ -56,5 +56,11 @@ export class Clock {
     this.start(color === 'w' ? 'b' : 'w');
     return true;
   }
+  // Puts both banks back to an earlier state and starts the side to move.
+  restore({ wMs, bMs }, color) {
+    this.stop();
+    this.ms = { w: wMs, b: bMs };
+    if (color) this.start(color); else this.onTick();
+  }
   snapshot() { return { wMs: Math.round(this.now('w')), bMs: Math.round(this.now('b')), incMs: this.incMs }; }
 }

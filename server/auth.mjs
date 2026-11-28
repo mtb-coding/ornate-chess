@@ -318,9 +318,17 @@ export async function requestPasswordRecovery(db, body, now = Date.now()) {
 export function confirmPasswordRecovery(db, body, now = Date.now()) {
   const username = checkUsername(body && body.username);
   const rowUser = db.prepare('SELECT id FROM users WHERE username_fold = ?').get(username.toLowerCase());
-  if (!rowUser) throw new HttpError(400, 'That confirmation code is not correct.');
-  const row = pendingRow(db, rowUser.id, 'recover', now);
-  acceptCode(db, rowUser.id, row, codeFrom(body));
+  // One message for an unknown name, no code waiting, an expired code and a wrong code,
+  // so the answer does not reveal whether the account exists.
+  const generic = () => new HttpError(400, 'That confirmation code is not correct or has expired. Ask for a new one.');
+  if (!rowUser) throw generic();
+  let row;
+  try {
+    row = pendingRow(db, rowUser.id, 'recover', now);
+    acceptCode(db, rowUser.id, row, codeFrom(body));
+  } catch (err) {
+    throw err instanceof HttpError && err.status === 400 ? generic() : err;
+  }
   if (row.reuse) {
     dropPending(db, rowUser.id, 'recover');
     throw new HttpError(400, 'Choose a password that is different from the current one.');
@@ -361,7 +369,7 @@ export async function requestEmailChange(db, userId, body, now = Date.now(), opt
         '',
         'It expires in 15 minutes. If you did not ask for this, you can ignore this message. The email has not changed.',
       ].join('\n'),
-    });
+    }, { changes: 'email address' });
     const response = { status: 'pending', email: maskEmail(email), delivery: sent.delivery };
     if (options.preview && sent.delivery === 'saved') response.preview = code;
     return response;

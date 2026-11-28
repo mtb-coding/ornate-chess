@@ -297,5 +297,18 @@ test('a wrong move in a long mate puzzle is judged quickly', () => {
   assert.equal(isMatingAlternative(deep.fen, deep.solution[0], 4, 5), false, 'a tiny budget gives up instead of searching on');
 });
 
+test('isMatingAlternative accepts exactly the first moves that force mate', () => {
+  for (const p of PUZZLES.filter((x) => /^mate-in-[23]$/.test(x.theme))) {
+    const n = Number(p.theme.slice(-1));
+    const pos = Position.fromFen(p.fen);
+    const forced = new Set(T.matingFirstMoves(pos, n).map((u) => u.toLowerCase()));
+    assert.equal(isMatingAlternative(p.fen, p.solution[0], n, 1e7), true, `${p.id} listed solution is rejected`);
+    for (const m of pos.legalMoves()) {
+      const u = pos.moveToUci(m).toLowerCase();
+      assert.equal(isMatingAlternative(p.fen, u, n, 1e7), forced.has(u), `${p.id} ${u}`);
+    }
+  }
+});
+
 console.log(`\nPuzzle tests: ${passed} passed, ${failed} failed (dataset ${PUZZLES.length})`);
 if (failed) process.exit(1);

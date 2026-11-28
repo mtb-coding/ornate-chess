@@ -507,7 +507,9 @@ await step('mobile layout', async () => {
   await go('#/play');
   await ensureBotSetup();
   if (await page.$('.game-root [data-act="new"]')) { await page.click('.game-root [data-act="new"]'); await sleep(300); }
+  if (await page.$('dialog[open] .btn.primary')) { await page.click('dialog[open] .btn.primary'); await sleep(300); }
   if (await page.$('.setup-card')) {
+    await page.waitForSelector('[data-setup="custom"]', { timeout: 5000 });
     await page.click('[data-setup="custom"]'); await sleep(150);
     const ov = await page.evaluate(() => { const f = document.querySelector('#custom-clock').getBoundingClientRect(); return { page: document.documentElement.scrollWidth - window.innerWidth, right: f.right }; });
     check('the custom clock fields fit at 390px wide', ov.page <= 1 && ov.right <= 390, JSON.stringify(ov));

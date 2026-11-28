@@ -88,7 +88,13 @@ export function mountOnlineGame(section, initial, actions) {
   });
   const timer = setInterval(() => paintClocks(), 100);
 
-  function game() { return Game.fromJSON(state.game); }
+  // The game is rebuilt only when the server sends a new one, not on every clock repaint.
+  let parsedFor = null;
+  let parsedGame = null;
+  function game() {
+    if (parsedFor !== state.game) { parsedGame = Game.fromJSON(state.game); parsedFor = state.game; }
+    return parsedGame;
+  }
 
   function remaining(parsed, color) {
     const base = color === 'w' ? state.wMs : state.bMs;
