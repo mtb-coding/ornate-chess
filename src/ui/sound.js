@@ -87,14 +87,24 @@ function knock(out, sr, at, { freq = 900, q = 3, gain = 0.5, body = 180, dur = 0
   const b0 = alpha / a0, b2 = -alpha / a0, a1 = (-2 * Math.cos(w0)) / a0, a2 = (1 - alpha) / a0;
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0, phase = 0;
   const g2 = gain * 0.5;
+  // Step the three exponential envelopes by a constant ratio per sample
+  // instead of calling Math.pow on every sample.
+  const invN = 1 / n;
+  const bodyMul = Math.pow(0.6, invN);
+  const noiseMul = Math.pow(0.001 / gain, invN);
+  const toneMul = Math.pow(0.001 / g2, invN);
+  let bodyDecay = 1, noiseEnv = 1, toneEnv = 1;
   for (let i = 0; i < n && off + i < out.length; i++) {
-    const p = i / n;
-    const x = (rand() * 2 - 1) * Math.pow(1 - p, 3);
+    const t = 1 - i / n;
+    const x = (rand() * 2 - 1) * (t * t * t);
     const y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
     x2 = x1; x1 = x; y2 = y1; y1 = y;
-    const f = body * Math.pow(0.6, p);
+    const f = body * bodyDecay;
     phase += 2 * Math.PI * f / sr;
-    out[off + i] += y * gain * Math.pow(0.001 / gain, p) + Math.sin(phase) * g2 * Math.pow(0.001 / g2, p);
+    out[off + i] += y * gain * noiseEnv + Math.sin(phase) * g2 * toneEnv;
+    bodyDecay *= bodyMul;
+    noiseEnv *= noiseMul;
+    toneEnv *= toneMul;
   }
 }
 
@@ -103,14 +113,17 @@ function bell(out, sr, at, freqs, { gain = 0.12, dur = 0.6, type = 'sine' } = {}
     const off = Math.round((at + idx * 0.09) * sr);
     const n = Math.round(dur * sr);
     const atk = Math.max(1, Math.round(0.01 * sr));
+    const decN = Math.max(1, n - atk);
+    const atkMul = Math.pow(gain / 0.0001, 1 / atk);
+    const decMul = Math.pow(0.0001 / gain, 1 / decN);
     let phase = 0;
+    let env = 0.0001;
     for (let i = 0; i < n && off + i < out.length; i++) {
       phase += 2 * Math.PI * f / sr;
       const w = type === 'triangle' ? (2 / Math.PI) * Math.asin(Math.sin(phase)) : Math.sin(phase);
-      const env = i < atk
-        ? 0.0001 * Math.pow(gain / 0.0001, i / atk)
-        : gain * Math.pow(0.0001 / gain, (i - atk) / Math.max(1, n - atk));
+      if (i === atk) env = gain;
       out[off + i] += w * env;
+      env *= i < atk ? atkMul : decMul;
     }
   });
 }
@@ -234,12 +247,15 @@ function getBuffer(c, kind) {
   return buf;
 }
 
-// Render the buffers shortly after the context exists, one per idle slice
-// (move first), so the first move does not pay for synthesis and no single
-// slice blocks a slow phone for long. Heavy sounds get their own sliced job.
+// Render move and capture as soon as the context exists: they are cheap,
+// and the first play() must not synthesise them. The remaining sounds are
+// rendered one per idle slice so no slice blocks a slow phone for long.
+// Heavy sounds get their own sliced job.
 function prewarm(c) {
-  const todo = SOUND_KINDS.filter((k) => !HEAVY.has(k));
+  const urgent = ['move', 'capture'];
+  const todo = SOUND_KINDS.filter((k) => !HEAVY.has(k) && !urgent.includes(k));
   for (const k of HEAVY) renderHeavy(k, c.sampleRate || 44100);
+  for (const k of urgent) { try { getBuffer(c, k); } catch { /* ignore */ } }
   const step = () => {
     if (ctx !== c || !todo.length) return;
     try { getBuffer(c, todo.shift()); } catch { /* ignore */ }
