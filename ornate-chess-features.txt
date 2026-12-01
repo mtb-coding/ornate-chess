@@ -5,16 +5,16 @@ Ornate Chess is an installable web app. The pages and the board work offline. Ac
 
 Play
 - Play is one screen. The listed time controls, or a custom clock, start an online game. The bot is on the same screen and is not a separate mode.
-- Online clocks are 1+0 (bullet), 3+2, 5+0 and 5+3 (blitz), and 10+5, 15+10 and 30+0 (rapid). A custom clock can also be chosen, from half a minute to three hours, with an increment of up to 60 seconds and an optional different time for Black. The same clock is kept for a challenge and a rematch. The pace uses the longer starting time. A custom clock is also available for the bot and for a game on this device.
+- Online clocks are 1+0 (bullet), 3+2, 5+0 and 5+3 (blitz), and 10+5, 15+10 and 30+0 (rapid). A custom clock can be from half a minute to three hours, with an increment of 0 to 60 seconds, and White and Black can start with different times. A custom clock that matches a listed one is that listed clock. Play, a challenge from a player's page, and a challenge from Friends all use it. Rematch swaps the colours and keeps each colour's starting time. The pace uses the longer starting time. A custom clock is also available for the bot and for a game on this device.
 - During the opponent's turn, online and bot games accept up to five premoves. Each one is highlighted in red and, when it is still legal, plays for 0.1 seconds. Right-click or a long-press on the board cancels the queue. A premove that the opponent's move makes illegal is cancelled instead of played.
 - The server checks every online move and keeps the clock. Leaving the Play page closes the socket. Opening Play again resumes a game that is still live, including from another tab. Other pages show a notice while that game is live.
 - If you leave before any move, the game is aborted after a short grace. After a move, a player who stays disconnected forfeits only while the opponent is still connected.
 - From a player's page you can challenge that person to a listed or custom time control and choose White, Black, or a random colour. The offer lasts 15 minutes. Accept and Decline are on the Play page. One new offer replaces your previous one.
-- A finished online game can be offered again with the same clock and the colours swapped. The other player accepts or declines.
+- A finished online game can be offered again with the same clock and the colours swapped. Each colour keeps its starting time. The other player accepts or declines.
 - During a game, either player can ask to chat. Messages start only after the other player accepts.
 - The bot has eight levels, from Novice to Grandmaster. From the Casual level up it uses a small opening book. A clock is optional. A game against the bot is never rated.
 - Two people can play on the same device, with an optional clock.
-- The board can be flipped, and the app names the opening as soon as you play into one. From the position on the board it also lists the named moves that stay in the opening book, with the ECO code and the line name. You can draw arrows and highlight squares. Keyboard shortcuts are supported. Sounds are pre-rendered.
+- The board can be flipped, and the app names the opening as soon as you play into one. Beside that name it lists the named moves from the position on the board that stay in the opening book, with the ECO code and the line name, ordered by the ECO code. A position outside the book has no list. A game that starts from a custom position hides the opening name and still shows the list when the position is in the book. The same list is shown in analysis, against the bot, in a game on this device, and in an online game. You can draw arrows and highlight squares. Keyboard shortcuts are supported. Sounds are pre-rendered.
 
 Accounts
 - Creating an account requires a username, a password, and an email address. The email is saved then. There is no confirmation code before the account exists. Usernames are unique, including differences of case only. Email addresses are not required to be unique.
@@ -39,7 +39,7 @@ People
 
 Study
 - Stockfish 19 lite reviews a finished game. Moves are labelled, with an evaluation bar, a graph, an accuracy figure, and the engine's best line.
-- Mistake puzzles come from your own games. A clean solve is shown again after one day, then three days, then a week. A miss is due the next time you review. There is also a set of tactical puzzles, and the device can generate a puzzle and check it with the engine.
+- Mistake puzzles come from your own games. A clean solve, including one made with a hint, is shown again after one day, then three days, then a week. A wrong move is due again the next time a review starts, and solving it later in that visit does not change that. Retry does not clear the miss. Review what is due walks the positions that were due when the review started, and opening the list ends that run. A position saved before this schedule is due only while it is unsolved. There is also a set of tactical puzzles, and the device can generate a puzzle and check it with the engine.
 - The opening library has more than a hundred named openings from the Lichess chess-openings data (CC0).
 - The Square trainer has three modes. Find the square asks you to click a named square, Name the square asks you to name a highlighted square with the file and rank buttons or the keyboard, and Make the move shows a move in algebraic notation for you to play on the board. Each round lasts 30 seconds, you can play as White, Black, or a random colour, and the best and recent scores are kept for each mode and colour.
 - Endgame practice covers basic checkmates, king and pawn endings, rook endings, and queen and minor-piece endings.
