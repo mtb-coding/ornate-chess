@@ -7,6 +7,7 @@ import { apiBase, readAccount } from './account-client.js';
 import { isServerOffline } from '../server-status.js';
 import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { refreshFriendNotice } from './friend-notice.js';
+import { bindCustomClocks, customClockBox } from './online-clock-fields.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const OUTCOME = { win: 'Win', loss: 'Loss', draw: 'Draw' };
@@ -39,13 +40,14 @@ function challengePanel() {
   return `<div class="frame setup-card challenge-panel">${fc}<div class="frame-inner">
     <h2>Challenge</h2>
     ${DIVIDER}
-    <p class="help">Ask this player for a game on one of the listed time controls. The game starts when they accept.</p>
+    <p class="help">The game starts when they accept.</p>
     <fieldset><legend>Your colour</legend><div class="choice-row">
       <label class="choice"><input type="radio" name="challenge-color" value="w"><span><span class="pb-dot w" aria-hidden="true"></span>White</span></label>
       <label class="choice"><input type="radio" name="challenge-color" value="b"><span><span class="pb-dot b" aria-hidden="true"></span>Black</span></label>
       <label class="choice"><input type="radio" name="challenge-color" value="random" checked><span>Random</span></label>
     </div></fieldset>
     <div class="play-times">${times}</div>
+    ${customClockBox('Offer this time')}
     <p class="challenge-status" role="status"></p>
   </div></div>`;
 }
@@ -125,14 +127,39 @@ export async function render(root, { rest } = {}) {
         });
         const answer = await response.json().catch(() => null);
         if (!response.ok) throw new Error((answer && answer.error) || 'The offer could not be sent.');
-        const mark = clockMark(answer.baseMs, answer.incMs);
-        const asked = mark ? `${mark.short} ${mark.paceLabel}` : 'listed';
+        const asked = answer.label || `${answer.clock} ${answer.paceLabel}`;
         status.textContent = `You offered ${body.username} a ${asked} game. Waiting for a reply.`;
       } catch (err) {
         status.textContent = err.message || 'The offer could not be sent.';
       }
       clockButton.disabled = false;
     });
+  });
+  bindCustomClocks(root, async (clock) => {
+    if (!account) return;
+    const status = root.querySelector('.challenge-status');
+    const picked = root.querySelector('input[name="challenge-color"]:checked');
+    status.textContent = 'The offer is being sent.';
+    try {
+      const response = await fetch(`${apiBase()}/api/challenges`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${account.token}` },
+        body: JSON.stringify({
+          username: body.username,
+          baseMs: clock.baseMs,
+          incMs: clock.incMs,
+          bMs: clock.blackMs,
+          color: picked ? picked.value : 'random',
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const answer = await response.json().catch(() => null);
+      if (!response.ok) throw new Error((answer && answer.error) || 'The offer could not be sent.');
+      const asked = answer.label || `${answer.clock} ${answer.paceLabel}`;
+      status.textContent = `You offered ${body.username} a ${asked} game. Waiting for a reply.`;
+    } catch (err) {
+      status.textContent = err.message || 'The offer could not be sent.';
+    }
   });
   root.querySelectorAll('[data-friend]').forEach((friendButton) => {
     friendButton.addEventListener('click', async () => {

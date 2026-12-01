@@ -11,6 +11,7 @@ import { mods } from './modules.js';
 import { mountOnlineGame } from './online-game.js';
 import { storeRatings } from './online-ratings-client.js';
 import { refreshLiveNotice } from './live-notice.js';
+import { bindCustomClocks, customClockBox } from './online-clock-fields.js';
 
 const botPage = makeGamePage('bot');
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
@@ -131,14 +132,14 @@ function offerHtml(liveState) {
   const outgoing = Array.isArray(liveState.outgoing) ? liveState.outgoing : [];
   const cards = [
     ...incoming.map((offer) => `<article class="offer-card">
-      <p>${esc(offer.username)} offered you a ${esc(offer.clock)} ${esc(offer.paceLabel)} game and asked to play ${esc(colourWord(offer.color))}.</p>
+      <p>${esc(offer.username)} offered you a ${esc(offerClockText(offer))} game and asked to play ${esc(colourWord(offer.color))}.</p>
       <div class="btn-row">
         <button class="btn primary" type="button" data-accept="${esc(offer.id)}">Accept</button>
         <button class="btn" type="button" data-decline="${esc(offer.id)}">Decline</button>
       </div>
     </article>`),
     ...outgoing.map((offer) => `<article class="offer-card">
-      <p class="status" role="status">You offered ${esc(offer.username)} a ${esc(offer.clock)} ${esc(offer.paceLabel)} game. Waiting for a reply.</p>
+      <p class="status" role="status">You offered ${esc(offer.username)} a ${esc(offerClockText(offer))} game. Waiting for a reply.</p>
       <div class="btn-row"><button class="btn" type="button" data-decline="${esc(offer.id)}">Cancel</button></div>
     </article>`),
   ];
@@ -149,6 +150,11 @@ function offerHtml(liveState) {
     ${cards.join('')}
     <p class="offer-status" role="status"></p>
   </div></div>`;
+}
+
+function offerClockText(offer) {
+  if (offer.label && offer.bMs != null && offer.bMs !== offer.baseMs) return `${offer.label} (${offer.paceLabel})`;
+  return `${offer.clock} ${offer.paceLabel}`;
 }
 
 function mountLobby(section, replace, liveState) {
@@ -174,7 +180,8 @@ function mountLobby(section, replace, liveState) {
         <label class="choice"><input type="radio" name="online-color" value="random" checked><span>Random</span></label>
       </div></fieldset>
       <p class="help">Random gives you either colour when an opponent is found. The first number is the minutes for each player, and the second is the seconds added after every move. Bullet is expected to last under three minutes, blitz under ten, and rapid ten minutes or more.</p>
-      <div class="play-times">${times}</div>`}
+      <div class="play-times">${times}</div>
+      ${customClockBox('Play this time', { disabled: !account })}`}
     </div></div>
     <div class="frame setup-card">${fc}<div class="frame-inner">
       <h2>Play the bot</h2>
@@ -192,6 +199,16 @@ function mountLobby(section, replace, liveState) {
         incMs: Number(button.dataset.inc),
         color: picked ? picked.value : 'random',
       });
+    });
+  });
+  bindCustomClocks(section, (clock) => {
+    if (!readAccount()) return;
+    const picked = section.querySelector('input[name="online-color"]:checked');
+    openSocket(section, replace, {
+      baseMs: clock.baseMs,
+      incMs: clock.incMs,
+      bMs: clock.blackMs,
+      color: picked ? picked.value : 'random',
     });
   });
   section.querySelectorAll('[data-accept]').forEach((button) => {
@@ -269,7 +286,7 @@ function openSocket(section, replace, opts) {
       if (msg.game) show(msg.game);
       else if (opts.resume && msg.recent) show(msg.recent);
       else if (opts.resume) fail('There is no online game to resume.');
-      else send({ type: 'seek', baseMs: opts.baseMs, incMs: opts.incMs, color: opts.color });
+      else send({ type: 'seek', baseMs: opts.baseMs, incMs: opts.incMs, bMs: opts.bMs == null ? opts.baseMs : opts.bMs, color: opts.color });
     } else if (msg.type === 'seeking') showSeeking(msg.seek);
     else if (msg.type === 'game') show(msg.game);
     else if (msg.type === 'rematch' && view) view.rematch(msg);
@@ -298,8 +315,9 @@ function openSocket(section, replace, opts) {
   function showSeeking(seek) {
     view = null;
     const colour = seek.color === 'w' ? 'White' : seek.color === 'b' ? 'Black' : 'a random colour';
-    const mark = clockMark(seek.baseMs, seek.incMs);
-    const asked = mark ? `${mark.short}, a ${mark.pace} game` : seek.label;
+    const longer = Math.max(seek.baseMs, seek.bMs == null ? seek.baseMs : seek.bMs);
+    const mark = clockMark(longer, seek.incMs);
+    const asked = seek.label || (mark ? `${mark.short}, a ${mark.pace} game` : 'this clock');
     section.innerHTML = `
       <h1 class="page-title" id="title-play">Play</h1>
       <div class="frame setup-card">${fc}<div class="frame-inner">

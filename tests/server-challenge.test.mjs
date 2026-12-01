@@ -45,9 +45,9 @@ try {
   const beaToken = bea.json.token;
 
   await test('a challenge must use a listed clock, another player, and one offer at a time', async () => {
-    const bad = await srv.api('POST', '/api/challenges', { token: adaToken, body: { username: 'Bea_Ch', baseMs: 420000, incMs: 3000, color: 'w' } });
+    const bad = await srv.api('POST', '/api/challenges', { token: adaToken, body: { username: 'Bea_Ch', baseMs: 1000, incMs: 0, color: 'w' } });
     assert.equal(bad.status, 400);
-    assert.match(bad.json.error, /listed time controls/);
+    assert.match(bad.json.error, /0\.5 and 180 minutes/);
     const self = await srv.api('POST', '/api/challenges', { token: adaToken, body: { username: 'Ada_Ch', baseMs: 180000, incMs: 2000, color: 'w' } });
     assert.equal(self.status, 400);
     assert.match(self.json.error, /own account/);
@@ -68,6 +68,15 @@ try {
     assert.equal(incoming.json.incoming.length, 1);
     assert.equal(incoming.json.incoming[0].username, 'Ada_Ch');
     assert.equal(incoming.json.incoming[0].color, 'w');
+    const custom = await srv.api('POST', '/api/challenges', { token: cal.json.token, body: { username: 'Ada_Ch', baseMs: 420000, incMs: 3000, bMs: 300000, color: 'random' } });
+    assert.equal(custom.status, 200);
+    assert.equal(custom.json.bMs, 300000);
+    assert.equal(custom.json.paceLabel, 'Blitz');
+    assert.match(custom.json.label, /7 minutes for White and 5 minutes for Black/);
+    await srv.api('POST', `/api/challenges/${custom.json.id}/decline`, { token: adaToken });
+    const still = await srv.api('GET', '/api/live', { token: beaToken });
+    assert.equal(still.json.incoming.length, 1);
+    assert.equal(still.json.incoming[0].id, second.json.id);
   });
 
   await test('declining removes the offer and accepting starts the requested colour', async () => {

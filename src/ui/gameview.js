@@ -15,6 +15,7 @@ import { ratedStatus, playerScore, formatRating, MIN_FULLMOVES } from '../rating
 import { readRating, ratingChangeHtml } from './rating-view.js';
 import { moveToUci } from '../engine.js';
 import { PREMOVE_LIMIT, previewPremoves, premoveAllowed } from '../premove.js';
+import { setBookMoves } from './opening-book.js';
 
 const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 export const evalClient = new BotClient();
@@ -218,6 +219,10 @@ export class GameController {
               </div>
               <span class="ob-orn" aria-hidden="true"></span>
             </section>
+            <section class="ob-book-wrap" hidden>
+              <h3 class="engraved small">Named continuations</h3>
+              <ul class="ob-book"></ul>
+            </section>
             <h3 class="engraved small">Moves</h3>
             <div class="movelist" tabindex="0" role="region" aria-label="Move list"></div>
             <div class="navbtns" role="group" aria-label="Move navigation">
@@ -418,8 +423,14 @@ export class GameController {
 
   renderOpening() {
     const box = this.root && this.root.querySelector('.opening-banner'); if (!box) return;
-    if (!mods.openings) { box.classList.add('hidden'); return; }
     const ply = this.viewPly;
+    const position = this.game.positions[ply];
+    let book = [];
+    if (mods.openings && mods.openings.openingContinuations && position) {
+      try { book = mods.openings.openingContinuations(position) || []; } catch (err) { console.warn('[openings]', err.message); }
+    }
+    setBookMoves(this.root.querySelector('.ob-book'), book);
+    if (!mods.openings) { box.classList.add('hidden'); return; }
     const custom = this.game.positions[0].toFen() !== mods.engine.START_FEN;
     const r = custom ? null : this.opening(ply);
     let eco = '', name = '', note = '';
@@ -438,6 +449,7 @@ export class GameController {
     }
     const key = `${eco}|${name}|${note}`;
     box.classList.toggle('no-match', !eco);
+    box.classList.remove('hidden');
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     box.dataset.eco = eco;

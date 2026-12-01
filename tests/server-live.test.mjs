@@ -71,7 +71,50 @@ await test('the same requested colour does not match, and an unknown time contro
   assert.equal(last(a, 'game'), null);
   assert.equal(last(b, 'seeking').seek.color, 'w');
   live.command(a.user, { type: 'seek', baseMs: 1000, incMs: 0, color: 'random' }, 30);
-  assert.match(last(a, 'error').error, /listed time controls/);
+  assert.match(last(a, 'error').error, /0\.5 and 180 minutes/);
+  db.close();
+});
+
+await test('a custom clock pairs only with the same minutes, and an unequal clock keeps both banks', () => {
+  const db = openDatabase(':memory:');
+  const live = createLive(db);
+  const white = seat('Ida');
+  const black = seat('Jem');
+  live.connect(white.user, white.send);
+  live.connect(black.user, black.send);
+  const t0 = 80_000;
+  live.command(white.user, { type: 'seek', baseMs: 120000, incMs: 1000, color: 'w' }, t0);
+  assert.match(last(white, 'seeking').seek.label, /2 minutes plus 1 second/);
+  live.command(black.user, { type: 'seek', baseMs: 120000, incMs: 0, color: 'b' }, t0);
+  assert.equal(last(white, 'game'), null);
+  live.command(black.user, { type: 'seek', baseMs: 120000, incMs: 1000, color: 'b' }, t0 + 1);
+  const paired = last(white, 'game').game;
+  assert.equal(paired.wMs, 120000);
+  assert.equal(paired.bMs, 120000);
+  live.command(white.user, { type: 'resign', gameId: paired.id }, t0 + 2);
+
+  const ada = seat('Kim');
+  const bea = seat('Lou');
+  live.connect(ada.user, ada.send);
+  live.connect(bea.user, bea.send);
+  live.command(ada.user, { type: 'seek', baseMs: 600000, incMs: 0, bMs: 300000, color: 'w' }, t0 + 10);
+  live.command(bea.user, { type: 'seek', baseMs: 600000, incMs: 0, color: 'b' }, t0 + 11);
+  assert.equal(last(ada, 'game'), null);
+  live.command(bea.user, { type: 'seek', baseMs: 600000, incMs: 0, bMs: 300000, color: 'b' }, t0 + 12);
+  const uneven = last(ada, 'game').game;
+  assert.equal(uneven.wMs, 600000);
+  assert.equal(uneven.bMs, 300000);
+  assert.equal(uneven.you, 'w');
+  live.command(ada.user, { type: 'move', gameId: uneven.id, uci: 'e2e4' }, t0 + 1012);
+  assert.equal(last(bea, 'game').game.bMs, 300000);
+  live.command(bea.user, { type: 'resign', gameId: uneven.id }, t0 + 1013);
+  live.command(ada.user, { type: 'rematch', gameId: uneven.id }, t0 + 20);
+  live.command(bea.user, { type: 'rematch', gameId: uneven.id }, t0 + 21);
+  const again = last(ada, 'game').game;
+  assert.equal(again.you, 'b');
+  assert.equal(again.wMs, 600000);
+  assert.equal(again.bMs, 300000);
+  assert.equal(again.white.username, 'Lou');
   db.close();
 });
 

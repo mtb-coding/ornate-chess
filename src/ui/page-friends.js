@@ -6,6 +6,7 @@ import { apiBase, readAccount } from './account-client.js';
 import { isServerOffline } from '../server-status.js';
 import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { noteFriendRequests } from './friend-notice.js';
+import { bindCustomClocks, customClockBox } from './online-clock-fields.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const TIMES = CLOCK_PRESETS.filter((preset) => preset.baseMs > 0);
@@ -89,6 +90,7 @@ export async function render(root) {
         <label class="choice"><input type="radio" name="friend-color-${esc(player.username)}" value="random" checked><span>Random</span></label>
       </div></fieldset>
       <div class="play-times">${clocks(player.username)}</div>
+      ${customClockBox('Offer this time')}
       <p class="challenge-status" role="status"></p>
     </div>
   </li>`).join('');
@@ -213,14 +215,41 @@ export async function render(root) {
         });
         const answer = await response.json().catch(() => null);
         if (!response.ok) throw new Error((answer && answer.error) || 'The offer could not be sent.');
-        const mark = clockMark(answer.baseMs, answer.incMs);
-        const asked = mark ? `${mark.short} ${mark.paceLabel}` : 'listed';
+        const asked = answer.label || `${answer.clock} ${answer.paceLabel}`;
         line.textContent = `You offered ${username} a ${asked} game. Waiting for a reply.`;
       } catch (err) {
         line.textContent = err.message || 'The offer could not be sent.';
       }
       clockButton.disabled = false;
     });
+  });
+  bindCustomClocks(root, async (clock, box) => {
+    const panel = box.closest('[data-challenge-for]');
+    if (!panel) return;
+    const username = panel.dataset.challengeFor;
+    const picked = panel.querySelector('input:checked');
+    const line = panel.querySelector('.challenge-status');
+    line.textContent = 'The offer is being sent.';
+    try {
+      const response = await fetch(`${apiBase()}/api/challenges`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${account.token}` },
+        body: JSON.stringify({
+          username,
+          baseMs: clock.baseMs,
+          incMs: clock.incMs,
+          bMs: clock.blackMs,
+          color: picked ? picked.value : 'random',
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const answer = await response.json().catch(() => null);
+      if (!response.ok) throw new Error((answer && answer.error) || 'The offer could not be sent.');
+      const asked = answer.label || `${answer.clock} ${answer.paceLabel}`;
+      line.textContent = `You offered ${username} a ${asked} game. Waiting for a reply.`;
+    } catch (err) {
+      line.textContent = err.message || 'The offer could not be sent.';
+    }
   });
 
   if (savedQuery.length >= 2) root.querySelector('.follow-form').requestSubmit();

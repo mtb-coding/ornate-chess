@@ -17,15 +17,22 @@ function shell(title, bodyHtml, actionsHtml, { labelId = 'dlg-title-' + Math.ran
 function run(d, { onReturn, initialFocus } = {}) {
   return new Promise((resolve) => {
     let value = null;
-    d.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-value]');
-      if (b && d.contains(b)) { value = b.dataset.value; d.close(value); }
-    });
-    d.addEventListener('close', () => {
+    let settled = false;
+    // A button click inside this dialog can leave it closed without a close
+    // event, so the click settles the promise as well as the close event.
+    const finish = () => {
+      if (settled) return;
+      settled = true;
       const v = onReturn ? onReturn(d, value) : value;
+      if (d.open) d.close(value == null ? '' : value);
       d.remove();
       resolve(v);
+    };
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-value]');
+      if (b && d.contains(b)) { value = b.dataset.value; finish(); }
     });
+    d.addEventListener('close', finish);
     d.showModal();
     const f = initialFocus ? d.querySelector(initialFocus) : d.querySelector('[autofocus], .btn.primary, button');
     if (f) f.focus();

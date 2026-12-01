@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.join(SERVER_DIR, 'data', 'ornate.sqlite');
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 15;
 
 const LIVE_GAMES_SQL = `
 CREATE TABLE IF NOT EXISTS live_games (
@@ -289,6 +289,13 @@ export function openDatabase(file = DEFAULT_DB_PATH) {
   if (version < 14) {
     addColumn(db, 'live_games', 'rating_pending', 'rating_pending INTEGER NOT NULL DEFAULT 0');
     version = 14;
+  }
+  if (version < 15) {
+    addColumn(db, 'live_games', 'black_base_ms', 'black_base_ms INTEGER');
+    addColumn(db, 'challenges', 'black_base_ms', 'black_base_ms INTEGER');
+    addColumn(db, 'game_puzzles', 'review_stage', 'review_stage INTEGER NOT NULL DEFAULT 0');
+    addColumn(db, 'game_puzzles', 'due_at', 'due_at INTEGER');
+    version = 15;
   }
   db.exec(`PRAGMA user_version = ${version}`);
   return db;

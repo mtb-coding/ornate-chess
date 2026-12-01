@@ -16,16 +16,30 @@ export const OPENINGS = OPENINGS_DATA.split('\n').map((line) => {
   return { eco, name, sans: moves.split(' ') };
 });
 
-let index = null; // { byHash: Map<hash, entry>, bySeq: Map<sanString, entry>, startHash }
+let index = null; // { byHash, bySeq, startHash, movesFrom }
+
+// Same key as Position.hash(), without generating moves when there is no en passant square.
+function bookKey(pos) {
+  const fen = pos.toFen().split(' ');
+  if (fen[3] === '-') return `${fen[0]} ${fen[1]} ${fen[2]} -`;
+  return pos.hash();
+}
 
 function buildIndex() {
   if (index) return index;
   const byHash = new Map();
   const bySeq = new Map();
+  const movesFrom = new Map();
   const start = Position.fromFen(START_FEN);
   for (const o of OPENINGS) {
     let pos = start;
     for (const san of o.sans) {
+      const key = bookKey(pos);
+      let bucket = movesFrom.get(key);
+      if (!bucket) { bucket = new Map(); movesFrom.set(key, bucket); }
+      const prev = bucket.get(san);
+      // The shortest named line is the name this move enters.
+      if (!prev || o.sans.length < prev.plies) bucket.set(san, { san, eco: o.eco, name: o.name, plies: o.sans.length });
       const m = pos.parseSan(san);
       if (!m) { pos = null; break; }
       pos = pos.makeMove(m);
@@ -37,7 +51,7 @@ function buildIndex() {
     // Positions are unique in the current dataset; keep the first entry if not.
     if (!byHash.has(h)) byHash.set(h, entry);
   }
-  index = { byHash, bySeq, startHash: start.hash() };
+  index = { byHash, bySeq, startHash: start.hash(), movesFrom };
   return index;
 }
 
@@ -103,4 +117,16 @@ export function identifyOpeningForGame(game, { ply } = {}) {
 /** Header fields for PGN export, or {} when no opening matches. */
 export function openingHeaders(result) {
   return result ? { ECO: result.eco, Opening: result.name } : {};
+}
+
+/**
+ * Named moves that leave this position. Each entry is the shortest opening
+ * line that plays that move here: { san, eco, name, plies }.
+ * An empty list means the position is not in the opening book.
+ */
+export function openingContinuations(position) {
+  if (!position || typeof position.toFen !== 'function') return [];
+  const bucket = buildIndex().movesFrom.get(bookKey(position));
+  if (!bucket) return [];
+  return [...bucket.values()].sort((a, b) => a.eco.localeCompare(b.eco) || a.san.localeCompare(b.san));
 }

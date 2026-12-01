@@ -13,6 +13,7 @@ import { PACE_LABEL } from '../online-ratings.js';
 import { storeRatings } from './online-ratings-client.js';
 import { noteLiveBoard } from './live-notice.js';
 import { PREMOVE_LIMIT, previewPremoves } from '../premove.js';
+import { setBookMoves } from './opening-book.js';
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 
 function sideName(state, color) {
@@ -53,6 +54,18 @@ export function mountOnlineGame(section, initial, actions) {
           <p class="help" data-draw-note></p>
           <div class="controls" role="toolbar" aria-label="Game controls"></div>
           ${DIVIDER}
+          <section class="opening-banner" aria-label="Opening" hidden>
+            <span class="ob-orn" aria-hidden="true"></span>
+            <div class="ob-body" aria-live="polite" aria-atomic="true">
+              <p class="ob-head"><abbr class="ob-eco" title="Encyclopaedia of Chess Openings code"></abbr><span class="ob-name"></span></p>
+              <p class="ob-note"></p>
+            </div>
+            <span class="ob-orn" aria-hidden="true"></span>
+          </section>
+          <section class="ob-book-wrap" hidden>
+            <h3 class="engraved small">Named continuations</h3>
+            <ul class="ob-book"></ul>
+          </section>
           <h3 class="engraved small">Moves</h3>
           <div class="movelist" tabindex="0" role="region" aria-label="Move list"></div>
           ${DIVIDER}
@@ -172,6 +185,46 @@ export function mountOnlineGame(section, initial, actions) {
     else queued = serverQ.slice();
   }
 
+  function paintOpening(parsed) {
+    const box = root.querySelector('.opening-banner');
+    const list = root.querySelector('.ob-book');
+    if (!box || !mods.openings) {
+      if (box) box.hidden = true;
+      setBookMoves(list, []);
+      return;
+    }
+    let named = null;
+    let book = [];
+    try {
+      named = mods.openings.identifyOpeningForGame(parsed);
+      book = mods.openings.openingContinuations(parsed.position) || [];
+    } catch (err) { console.warn('[openings]', err.message); }
+    const eco = named ? named.eco : '';
+    const name = named ? named.name : '';
+    let note = '';
+    if (!parsed.length) note = 'No moves have been played yet. The opening is named after the first move.';
+    else if (!named) note = 'No named opening matches the moves played so far.';
+    else if (named.lastBookPly < parsed.length) {
+      const mv = Math.ceil(named.lastBookPly / 2);
+      const side = named.lastBookPly % 2 ? 'White' : 'Black';
+      note = `The game left the known opening lines after ${side}'s move ${mv}.`;
+    } else if (named.matchedBy === 'transposition') note = 'This position was reached by a different move order.';
+    box.hidden = false;
+    box.classList.toggle('no-match', !eco);
+    const key = `${eco}|${name}|${note}`;
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.dataset.eco = eco;
+      const ecoEl = box.querySelector('.ob-eco');
+      const nameEl = box.querySelector('.ob-name');
+      const noteEl = box.querySelector('.ob-note');
+      ecoEl.textContent = eco; ecoEl.hidden = !eco;
+      nameEl.textContent = name; nameEl.hidden = !name;
+      noteEl.textContent = note; noteEl.hidden = !note;
+    }
+    setBookMoves(list, book);
+  }
+
   function paint(sound) {
     const parsed = game();
     if (sound && ply != null && parsed.length > ply && parsed.lastMove) sfx(soundForMove(parsed.lastMove, parsed.position));
@@ -197,6 +250,7 @@ export function mountOnlineGame(section, initial, actions) {
     else if (state.status === 'live' && state.drawOffer) note.textContent = 'Your opponent offered a draw.';
     else note.textContent = [ratingLine(), rematchLine].filter(Boolean).join(' ');
     root.querySelector('.movelist').innerHTML = parsed.length ? moveList(parsed) : '<p class="muted">No moves have been played yet.</p>';
+    paintOpening(parsed);
     const controls = root.querySelector('.controls');
     const btn = (act, icon, label) => `<button class="btn" type="button" data-act="${act}">${ICONS[icon]}<span>${label}</span></button>`;
     let html = '';

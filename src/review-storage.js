@@ -199,7 +199,7 @@ export class ReviewStore {
     return this.listMistakes().find((p) => p.id === id) || null;
   }
 
-  markMistake(id, { solved, attempts, usedHint } = {}) {
+  markMistake(id, { solved, attempts, usedHint, reviewStage, dueAt } = {}) {
     const data = readJSON(this.backend, KEYS.mistakes, defaultMistakes());
     const puzzles = Array.isArray(data.puzzles) ? data.puzzles : [];
     const p = puzzles.find((x) => x.id === id);
@@ -207,7 +207,10 @@ export class ReviewStore {
     if (typeof attempts === 'number') p.attempts = attempts;
     else if (solved || attempts) p.attempts = (p.attempts || 0) + 1;
     if (usedHint) p.usedHint = true;
-    if (solved) p.solved = true;
+    if (typeof solved === 'boolean') p.solved = solved;
+    else if (solved) p.solved = true;
+    if (Number.isInteger(reviewStage) && reviewStage >= 0 && reviewStage <= 3) p.reviewStage = reviewStage;
+    if (Number.isInteger(dueAt) && dueAt >= 0) p.dueAt = dueAt;
     p.lastAt = Date.now();
     this._writeMistakes(puzzles);
     return p;

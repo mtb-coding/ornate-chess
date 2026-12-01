@@ -1,12 +1,10 @@
 // A direct offer of one clock to one player. The game starts only when that player accepts.
 import { randomUUID } from 'node:crypto';
-import { CLOCK_PRESETS, clockMark } from '../src/clock-presets.js';
+import { ONLINE_CLOCK_ERROR, parseOnlineClock } from '../src/clock-presets.js';
 import { HttpError } from './errors.mjs';
 
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
 const CHALLENGE_MS = 15 * 60 * 1000;
-const TIME_CONTROLS = CLOCK_PRESETS.filter((preset) => preset.baseMs > 0);
-
 function checkUsername(username) {
   const name = typeof username === 'string' ? username.trim() : '';
   if (!USERNAME.test(name)) {
@@ -15,9 +13,9 @@ function checkUsername(username) {
   return name;
 }
 
-function presetFor(baseMs, incMs) {
-  if (!Number.isInteger(baseMs) || !Number.isInteger(incMs)) return null;
-  return TIME_CONTROLS.find((preset) => preset.baseMs === baseMs && preset.incMs === incMs) || null;
+function clockFrom(body) {
+  if (!body) return null;
+  return parseOnlineClock(body.baseMs, body.incMs, body.bMs == null ? body.baseMs : body.bMs);
 }
 
 function dropExpired(db, now) {
@@ -26,21 +24,24 @@ function dropExpired(db, now) {
 
 function view(row, userId) {
   const incoming = row.to_id === userId;
-  const mark = clockMark(row.base_ms, row.inc_ms);
+  const blackMs = Number.isInteger(row.black_base_ms) ? row.black_base_ms : row.base_ms;
+  const clock = parseOnlineClock(row.base_ms, row.inc_ms, blackMs);
   return {
     id: row.id,
     username: incoming ? row.from_name : row.to_name,
     color: row.color,
     baseMs: row.base_ms,
+    bMs: blackMs,
     incMs: row.inc_ms,
-    clock: mark ? mark.short : '',
-    paceLabel: mark ? mark.paceLabel : 'Online',
+    clock: clock ? clock.short : '',
+    label: clock ? clock.label : '',
+    paceLabel: clock ? clock.paceLabel : 'Online',
   };
 }
 
 export function listChallenges(db, userId, now = Date.now()) {
   dropExpired(db, now);
-  const rows = db.prepare(`SELECT id, from_id, to_id, from_name, to_name, base_ms, inc_ms, color
+  const rows = db.prepare(`SELECT id, from_id, to_id, from_name, to_name, base_ms, inc_ms, black_base_ms, color
     FROM challenges WHERE from_id = ? OR to_id = ? ORDER BY created_at DESC`).all(userId, userId);
   return {
     incoming: rows.filter((row) => row.to_id === userId).map((row) => view(row, userId)),
@@ -53,8 +54,8 @@ export function createChallenge(db, hub, fromUser, body, now = Date.now()) {
   const target = db.prepare('SELECT id, username FROM users WHERE username_fold = ?').get(username.toLowerCase());
   if (!target) throw new HttpError(404, 'That player could not be found.');
   if (target.id === fromUser.id) throw new HttpError(400, 'You cannot challenge your own account.');
-  const preset = presetFor(body && body.baseMs, body && body.incMs);
-  if (!preset) throw new HttpError(400, 'Choose one of the listed time controls.');
+  const clock = clockFrom(body);
+  if (!clock) throw new HttpError(400, ONLINE_CLOCK_ERROR);
   const color = body && body.color;
   if (color !== 'w' && color !== 'b' && color !== 'random') throw new HttpError(400, 'Choose White, Black or Random.');
   if (hub.activeSummary(fromUser.id)) {
@@ -64,9 +65,9 @@ export function createChallenge(db, hub, fromUser, body, now = Date.now()) {
   dropExpired(db, now);
   const id = randomUUID();
   db.prepare('DELETE FROM challenges WHERE from_id = ?').run(fromUser.id);
-  db.prepare(`INSERT INTO challenges (id, from_id, to_id, from_name, to_name, base_ms, inc_ms, color, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    id, fromUser.id, target.id, fromUser.username, target.username, preset.baseMs, preset.incMs, color, now, now + CHALLENGE_MS,
+  db.prepare(`INSERT INTO challenges (id, from_id, to_id, from_name, to_name, base_ms, inc_ms, black_base_ms, color, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    id, fromUser.id, target.id, fromUser.username, target.username, clock.baseMs, clock.incMs, clock.blackMs, color, now, now + CHALLENGE_MS,
   );
   return view({
     id,
@@ -74,15 +75,16 @@ export function createChallenge(db, hub, fromUser, body, now = Date.now()) {
     to_id: target.id,
     from_name: fromUser.username,
     to_name: target.username,
-    base_ms: preset.baseMs,
-    inc_ms: preset.incMs,
+    base_ms: clock.baseMs,
+    inc_ms: clock.incMs,
+    black_base_ms: clock.blackMs,
     color,
   }, fromUser.id);
 }
 
 function loadChallenge(db, id, now) {
   dropExpired(db, now);
-  const row = db.prepare(`SELECT id, from_id, to_id, from_name, to_name, base_ms, inc_ms, color, expires_at
+  const row = db.prepare(`SELECT id, from_id, to_id, from_name, to_name, base_ms, inc_ms, black_base_ms, color, expires_at
     FROM challenges WHERE id = ?`).get(id);
   if (!row) throw new HttpError(404, 'That offer could not be found.');
   return row;
@@ -94,7 +96,7 @@ export function acceptChallenge(db, hub, user, id, now = Date.now()) {
   const started = hub.startPaired(
     { id: row.from_id, username: row.from_name },
     { id: user.id, username: user.username },
-    { baseMs: row.base_ms, incMs: row.inc_ms, color: row.color },
+    { baseMs: row.base_ms, incMs: row.inc_ms, bMs: Number.isInteger(row.black_base_ms) ? row.black_base_ms : row.base_ms, color: row.color },
     now,
   );
   if (started.error) throw new HttpError(400, started.error);

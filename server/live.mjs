@@ -2,7 +2,7 @@
 // Sockets stay in server/index.mjs; this module only keeps the rules.
 import { randomUUID } from 'node:crypto';
 import { Game } from '../src/engine.js';
-import { CLOCK_PRESETS } from '../src/clock-presets.js';
+import { ONLINE_CLOCK_ERROR, parseOnlineClock } from '../src/clock-presets.js';
 import { PREMOVE_LIMIT, PREMOVE_MS, premoveAllowed } from '../src/premove.js';
 import { applyUci, clockAfterMove } from './moves.mjs';
 import { enqueueJob } from './jobs.mjs';
@@ -14,8 +14,6 @@ const CHAT_LIMIT = 40;
 const CHAT_TEXT_MAX = 240;
 const CHAT_GAP_MS = 400;
 const RECENT_MS = 2 * 60 * 1000;
-
-const TIME_CONTROLS = CLOCK_PRESETS.filter((preset) => preset.baseMs > 0);
 
 export function colorsFit(a, b) {
   if (a === 'random' || b === 'random') return true;
@@ -29,9 +27,16 @@ export function assignColors(waiting, joining) {
   return { white: waiting, black: joining };
 }
 
-function presetFor(baseMs, incMs) {
-  if (!Number.isInteger(baseMs) || !Number.isInteger(incMs)) return null;
-  return TIME_CONTROLS.find((preset) => preset.baseMs === baseMs && preset.incMs === incMs) || null;
+function clockFrom(baseMs, incMs, bMs) {
+  return parseOnlineClock(baseMs, incMs, bMs == null ? baseMs : bMs);
+}
+
+function sameClock(a, b) {
+  return a.baseMs === b.baseMs && a.incMs === b.incMs && a.bMs === b.bMs;
+}
+
+function blackBaseOf(row) {
+  return Number.isInteger(row.blackBaseMs) ? row.blackBaseMs : row.baseMs;
 }
 
 function parseGame(json) {
@@ -71,10 +76,10 @@ export function createLive(db) {
 
   const persist = db.prepare(`
     INSERT INTO live_games (
-      id, base_ms, inc_ms, white_id, black_id, white_name, black_name,
+      id, base_ms, inc_ms, black_base_ms, white_id, black_id, white_name, black_name,
       game_json, w_ms, b_ms, turn_started_at, status, result, result_reason,
       draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       game_json = excluded.game_json,
       w_ms = excluded.w_ms,
@@ -136,7 +141,7 @@ export function createLive(db) {
 
   function save(row) {
     persist.run(
-      row.id, row.baseMs, row.incMs, row.whiteId, row.blackId, row.whiteName, row.blackName,
+      row.id, row.baseMs, row.incMs, blackBaseOf(row), row.whiteId, row.blackId, row.whiteName, row.blackName,
       row.gameJson, row.wMs, row.bMs, row.turnStartedAt, row.status, row.result, row.resultReason,
       row.drawOffer, row.createdAt, row.updatedAt, JSON.stringify(row.moveTimes || []),
       row.chatStatus || 'closed', row.chatBy || null, JSON.stringify(row.chatMessages || []),
@@ -205,7 +210,7 @@ export function createLive(db) {
     // The finished game and both rating updates are written together. If the
     // rating fails, the game is still saved as finished with rating_pending
     // set, and retryRatings scores it later exactly once.
-    const pace = row.ply >= 1 ? paceForClock(row.baseMs, row.incMs) : null;
+    const pace = row.ply >= 1 ? paceForClock(Math.max(row.baseMs, blackBaseOf(row)), row.incMs) : null;
     const rated = Boolean(pace && row.result);
     row.ratingFor = null;
     row.ratingPending = rated;
@@ -249,7 +254,8 @@ export function createLive(db) {
 
   function retryRatings(now) {
     for (const stored of pendingRatingsStmt.all()) {
-      const pace = paceForClock(stored.base_ms, stored.inc_ms);
+      const blackBase = Number.isInteger(stored.black_base_ms) ? stored.black_base_ms : stored.base_ms;
+      const pace = paceForClock(Math.max(stored.base_ms, blackBase), stored.inc_ms);
       db.exec('BEGIN IMMEDIATE');
       try {
         if (ratingDoneStmt.run(stored.id).changes === 1 && pace) {
@@ -305,6 +311,7 @@ export function createLive(db) {
         id: stored.id,
         baseMs: stored.base_ms,
         incMs: stored.inc_ms,
+        blackBaseMs: Number.isInteger(stored.black_base_ms) ? stored.black_base_ms : stored.base_ms,
         whiteId: stored.white_id,
         blackId: stored.black_id,
         whiteName: stored.white_name,
@@ -444,17 +451,19 @@ export function createLive(db) {
     endRematches(joining.userId);
     const seats = assignColors(waiting, joining);
     const game = new Game();
+    const blackBase = Number.isInteger(waiting.bMs) ? waiting.bMs : waiting.baseMs;
     const row = {
       id: randomUUID(),
       baseMs: waiting.baseMs,
       incMs: waiting.incMs,
+      blackBaseMs: blackBase,
       whiteId: seats.white.userId,
       blackId: seats.black.userId,
       whiteName: seats.white.username,
       blackName: seats.black.username,
       gameJson: JSON.stringify(game.toJSON()),
       wMs: waiting.baseMs,
-      bMs: waiting.baseMs,
+      bMs: blackBase,
       turnStartedAt: now,
       status: 'live',
       result: null,
@@ -581,16 +590,19 @@ export function createLive(db) {
       }
       rematches.delete(gameId);
       const offererWasWhite = stored.white_id === offer.by;
+      const blackBase = Number.isInteger(stored.black_base_ms) ? stored.black_base_ms : stored.base_ms;
       startGame({
         userId: offer.by,
         username: offer.byName,
         baseMs: stored.base_ms,
+        bMs: blackBase,
         incMs: stored.inc_ms,
         color: offererWasWhite ? 'b' : 'w',
       }, {
         userId: user.id,
         username: user.username,
         baseMs: stored.base_ms,
+        bMs: blackBase,
         incMs: stored.inc_ms,
         color: offererWasWhite ? 'w' : 'b',
       }, now);
@@ -710,21 +722,21 @@ export function createLive(db) {
           fail(user.id, 'You are already in a game. Finish it or resign before starting another.');
           return;
         }
-        const preset = presetFor(msg.baseMs, msg.incMs);
-        if (!preset) {
-          fail(user.id, 'Choose one of the listed time controls.');
+        const clock = clockFrom(msg.baseMs, msg.incMs, msg.bMs);
+        if (!clock) {
+          fail(user.id, ONLINE_CLOCK_ERROR);
           return;
         }
         if (msg.color !== 'w' && msg.color !== 'b' && msg.color !== 'random') {
           fail(user.id, 'Choose White, Black or Random.');
           return;
         }
-        const mine = { userId: user.id, username: user.username, baseMs: preset.baseMs, incMs: preset.incMs, color: msg.color, label: preset.label };
-        const waiting = [...seeks.values()].find((seek) => seek.userId !== user.id && seek.baseMs === mine.baseMs && seek.incMs === mine.incMs && colorsFit(seek.color, mine.color));
+        const mine = { userId: user.id, username: user.username, baseMs: clock.baseMs, bMs: clock.blackMs, incMs: clock.incMs, color: msg.color, label: clock.label };
+        const waiting = [...seeks.values()].find((seek) => seek.userId !== user.id && sameClock(seek, mine) && colorsFit(seek.color, mine.color));
         seeks.delete(user.id);
         if (!waiting) {
           seeks.set(user.id, mine);
-          send(user.id, { type: 'seeking', seek: { baseMs: mine.baseMs, incMs: mine.incMs, color: mine.color, label: mine.label } });
+          send(user.id, { type: 'seeking', seek: { baseMs: mine.baseMs, bMs: mine.bMs, incMs: mine.incMs, color: mine.color, label: mine.label } });
           return;
         }
         startGame(waiting, mine, now);
@@ -859,15 +871,15 @@ export function createLive(db) {
     startPaired(from, to, spec, now = Date.now()) {
       if (gameFor(from.id)) return { error: 'You are already in a game. Finish it or resign before starting another.' };
       if (gameFor(to.id)) return { error: 'That player is already in a game.' };
-      const preset = presetFor(spec.baseMs, spec.incMs);
-      if (!preset) return { error: 'Choose one of the listed time controls.' };
+      const clock = clockFrom(spec.baseMs, spec.incMs, spec.bMs);
+      if (!clock) return { error: ONLINE_CLOCK_ERROR };
       if (spec.color !== 'w' && spec.color !== 'b' && spec.color !== 'random') {
         return { error: 'Choose White, Black or Random.' };
       }
       const otherColor = spec.color === 'w' ? 'b' : spec.color === 'b' ? 'w' : 'random';
       const row = startGame(
-        { userId: from.id, username: from.username, baseMs: preset.baseMs, incMs: preset.incMs, color: spec.color },
-        { userId: to.id, username: to.username, baseMs: preset.baseMs, incMs: preset.incMs, color: otherColor },
+        { userId: from.id, username: from.username, baseMs: clock.baseMs, bMs: clock.blackMs, incMs: clock.incMs, color: spec.color },
+        { userId: to.id, username: to.username, baseMs: clock.baseMs, bMs: clock.blackMs, incMs: clock.incMs, color: otherColor },
         now,
       );
       return { id: row ? row.id : null };

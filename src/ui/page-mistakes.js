@@ -12,12 +12,28 @@ import { listOnlinePuzzles, markOnlinePuzzle, removeOnlinePuzzle } from './onlin
 import { JUDGMENT_LABELS, inspectMistakePuzzle, verifyMistakePuzzle } from '../review.js';
 import { StockfishEngine } from './stockfish-client.js';
 import { analyseWeaknesses, weaknessParagraphs } from '../mistake-insights.js';
+import { duePhrase, isDue, scheduleAfter } from '../mistake-schedule.js';
 import { badgeSvg } from './review-badges.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const EMPTY = 'Review a saved game, or finish an online game, to collect positions you can retry. An online game is reviewed on the account server after it ends.';
 
 let onlineCache = [];
+const REVIEW_KEY = 'ornate-chess:mistake-review';
+
+function readQueue() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(REVIEW_KEY) || '[]');
+    return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [];
+  } catch { return []; }
+}
+
+function writeQueue(ids) {
+  try {
+    if (!ids.length) sessionStorage.removeItem(REVIEW_KEY);
+    else sessionStorage.setItem(REVIEW_KEY, JSON.stringify(ids));
+  } catch { /* This browser may block session storage. */ }
+}
 
 function mergeMistakes(local, online) {
   const seen = new Set(local.map((p) => `${p.fen}|${p.solution && p.solution[0]}`));
@@ -83,6 +99,10 @@ export async function render(root, { rest } = {}) {
   return renderList(root);
 }
 
+function dueMistakes(list, now = Date.now()) {
+  return list.filter((puzzle) => inspectMistakePuzzle(puzzle).ok && isDue(puzzle, now));
+}
+
 function weaknessesSection(store, mistakes) {
   const reviews = typeof store.listReviews === 'function' ? store.listReviews() : [];
   if (!reviews.length && !(mistakes && mistakes.length)) return '';
@@ -104,11 +124,14 @@ function weaknessesSection(store, mistakes) {
 
 async function renderList(root) {
   const store = reviewStore();
+  writeQueue([]);
   onlineCache = await listOnlinePuzzles();
   const draw = () => {
     const all = currentMistakes(store);
+    const now = Date.now();
     const unsolved = all.filter((p) => p.solved !== true).length;
     const solved = all.filter((p) => p.solved === true).length;
+    const due = dueMistakes(all, now).length;
     window.__chess.mistakes = all;
     const weaknesses = weaknessesSection(store, all);
     root.innerHTML = `
@@ -119,12 +142,13 @@ async function renderList(root) {
         <h2>No positions yet</h2>
         <p>${EMPTY}</p>
         <div class="btn-row"><a class="btn primary" href="#/saved">Saved games</a></div>
-      </div></div>` : `<p class="muted count">${all.length} ${all.length === 1 ? 'position' : 'positions'} · ${unsolved} unsolved · ${solved} solved</p>
+      </div></div>` : `<p class="muted count">${all.length} ${all.length === 1 ? 'position' : 'positions'} · ${due} due · ${unsolved} unsolved · ${solved} solved</p>
+        <div class="btn-row"><button class="btn primary" type="button" data-act="review-due" ${due ? '' : 'disabled'}>Review what is due</button></div>
         <ul class="puzzle-grid mistake-grid" aria-label="Puzzles from your mistakes">
           ${all.map((p) => {
             const legal = inspectMistakePuzzle(p).ok;
-            const status = !legal ? 'Invalid' : (p.solved === true ? 'Solved' : 'Unsolved');
-            const statusKind = !legal ? 'invalid' : (p.solved === true ? 'solved' : 'unsolved');
+            const phrase = !legal ? 'Invalid' : duePhrase(p, now);
+            const statusKind = !legal ? 'invalid' : (isDue(p, now) ? 'due' : 'later');
             const href = `#/puzzles/mistakes/${encodeURIComponent(p.id)}`;
             const badge = JUDGMENT_LABELS[p.judgment] ? badgeSvg(p.judgment, { className: 'review-badge-svg list' }) : '';
             const title = mistakeCardTitle(p);
@@ -132,10 +156,10 @@ async function renderList(root) {
               <h2 class="pz-title">${badge}${legal ? `<a href="${href}">${esc(title)}</a>` : esc(title)}</h2>
               ${p.source === 'online' ? `<p class="muted">${esc(p.gameName ? `From the online game ${p.gameName}.` : 'From an online game.')}</p>` : ''}
               <div class="mistake-status" data-status>
-                <span class="mistake-chip ${statusKind}">${esc(status)}</span>
+                <span class="mistake-chip ${statusKind}">${esc(phrase)}</span>
               </div>
               <div class="btn-row">
-                ${legal ? `<a class="btn small primary" href="${href}">${p.solved === true ? 'Retry' : 'Solve'}</a>` : ''}
+                ${legal ? `<a class="btn small primary" href="${href}">${isDue(p, now) ? 'Solve' : 'Retry'}</a>` : ''}
                 <button class="btn small danger" type="button" data-act="remove" data-id="${esc(p.id)}" aria-label="Remove this position">Remove</button>
               </div>
             </div></li>`;
@@ -146,6 +170,13 @@ async function renderList(root) {
   };
 
   root.onclick = async (e) => {
+    if (e.target.closest('[data-act="review-due"]')) {
+      const ids = dueMistakes(currentMistakes(store)).map((puzzle) => puzzle.id);
+      if (!ids.length) { toast('Nothing is due.'); return; }
+      writeQueue(ids);
+      location.hash = `#/puzzles/mistakes/${encodeURIComponent(ids[0])}`;
+      return;
+    }
     const b = e.target.closest('[data-act="remove"]');
     if (!b) return;
     const id = b.dataset.id;
@@ -258,9 +289,21 @@ async function renderSolve(root, id) {
   cleanups.push(onSettings((st) => board.setOptions({ pieceSet: st.pieceSet, showLegal: st.showLegal, showCoords: st.showCoords, animations: st.animations, autoQueen: st.autoQueen })));
   const sound = (k) => { if (settings().sound) sfx(k); };
 
+  const reviewing = readQueue().includes(id);
   const record = (solved) => {
     state.attempts += 1;
-    rememberMistake(store, puzzle, { solved, attempts: state.attempts, usedHint: state.usedHint }).catch((err) => console.warn('[mistakes]', err.message));
+    const next = scheduleAfter(puzzle, solved, Date.now());
+    puzzle.solved = next.solved;
+    puzzle.reviewStage = next.reviewStage;
+    puzzle.dueAt = next.dueAt;
+    writeQueue(readQueue().filter((item) => item !== id));
+    rememberMistake(store, puzzle, {
+      solved: next.solved,
+      attempts: state.attempts,
+      usedHint: state.usedHint,
+      reviewStage: next.reviewStage,
+      dueAt: next.dueAt,
+    }).catch((err) => console.warn('[mistakes]', err.message));
   };
 
   const reset = () => {
@@ -332,8 +375,15 @@ async function renderSolve(root, id) {
         setStatus(`The hint shows the full move.`);
       } else setStatus('The piece to move is highlighted. Select Hint again to see the destination.');
     } else if (act === 'nextpz') {
+      const queue = readQueue().filter((item) => item !== id);
+      if (reviewing) {
+        writeQueue(queue);
+        if (queue.length) location.hash = `#/puzzles/mistakes/${encodeURIComponent(queue[0])}`;
+        else { toast('That was the last position that was due.'); location.hash = '#/puzzles/mistakes'; }
+        return;
+      }
       const list = currentMistakes(store);
-      const next = list.find((p) => !p.solved && p.id !== id) || list.find((p) => p.id !== id);
+      const next = dueMistakes(list).find((p) => p.id !== id) || list.find((p) => !p.solved && p.id !== id) || list.find((p) => p.id !== id);
       if (next) location.hash = `#/puzzles/mistakes/${encodeURIComponent(next.id)}`;
       else toast('There are no further positions in the list.');
     } else if (act === 'remove') {

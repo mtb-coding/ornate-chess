@@ -1,7 +1,7 @@
 // Opening recognition tests. Run: node tests/openings.test.mjs
 import assert from 'node:assert/strict';
 import { Position, Game, START_FEN } from '../src/engine.js';
-import { OPENINGS, identifyOpening, identifyOpeningForGame, openingHeaders } from '../src/openings.js';
+import { OPENINGS, identifyOpening, identifyOpeningForGame, openingContinuations, openingHeaders } from '../src/openings.js';
 import { OPENINGS_COUNT, OPENINGS_SOURCE } from '../src/data/openings.js';
 
 let passed = 0, failed = 0;
@@ -96,6 +96,36 @@ test('identifyOpeningForGame follows the viewed ply', () => {
 test('games from a custom FEN return null', () => {
   const g = new Game('7k/8/8/8/8/8/4K3/8 w - - 0 1');
   assert.equal(identifyOpeningForGame(g), null);
+});
+
+test('the starting position lists the named first moves', () => {
+  const moves = openingContinuations(Position.fromFen(START_FEN));
+  const e4 = moves.find((move) => move.san === 'e4');
+  const d4 = moves.find((move) => move.san === 'd4');
+  assert.ok(e4, 'e4 is a book move');
+  assert.equal(e4.eco, 'B00');
+  assert.equal(e4.name, "King's Pawn Game");
+  assert.ok(d4, 'd4 is a book move');
+  assert.ok(moves.length > 5);
+});
+
+test('book moves from a position name the line that move enters', () => {
+  const game = new Game();
+  for (const san of ['e4', 'e5', 'Nf3', 'Nc6']) assert.ok(game.play(game.position.parseSan(san)));
+  const moves = openingContinuations(game.position);
+  const lopez = moves.find((move) => move.san === 'Bb5');
+  const italian = moves.find((move) => move.san === 'Bc4');
+  assert.ok(lopez);
+  assert.equal(lopez.eco, 'C60');
+  assert.equal(lopez.name, 'Ruy Lopez');
+  assert.ok(italian);
+  assert.equal(italian.name, 'Italian Game');
+});
+
+test('a position outside the book has no named continuations', () => {
+  const game = new Game('7k/8/8/8/8/8/4K3/8 w - - 0 1');
+  assert.deepEqual(openingContinuations(game.position), []);
+  assert.deepEqual(openingContinuations(null), []);
 });
 
 test('openingHeaders builds PGN header fields', () => {

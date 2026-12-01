@@ -35,6 +35,8 @@ function puzzleView(row) {
     solved: row.solved === 1,
     attempts: row.attempts,
     usedHint: row.used_hint === 1,
+    reviewStage: Number.isInteger(row.review_stage) ? row.review_stage : 0,
+    dueAt: row.due_at == null ? null : row.due_at,
     createdAt: row.created_at,
   };
 }
@@ -96,7 +98,7 @@ export function readGameReview(db, gameId, userId) {
 }
 
 export function listGamePuzzles(db, userId) {
-  const rows = db.prepare(`SELECT id, game_id, puzzle_json, solved, attempts, used_hint, created_at
+  const rows = db.prepare(`SELECT id, game_id, puzzle_json, solved, attempts, used_hint, review_stage, due_at, created_at
     FROM game_puzzles
     WHERE user_id = ? AND removed = 0
     ORDER BY created_at DESC
@@ -105,7 +107,7 @@ export function listGamePuzzles(db, userId) {
 }
 
 export function updateGamePuzzle(db, userId, id, body, now = Date.now()) {
-  const row = db.prepare(`SELECT id, game_id, puzzle_json, solved, attempts, used_hint, removed, created_at
+  const row = db.prepare(`SELECT id, game_id, puzzle_json, solved, attempts, used_hint, review_stage, due_at, removed, created_at
     FROM game_puzzles WHERE id = ? AND user_id = ?`).get(id, userId);
   if (!row || row.removed === 1) throw new HttpError(404, 'That position is not in your list.');
   const solved = typeof body.solved === 'boolean' ? (body.solved ? 1 : 0) : row.solved;
@@ -114,8 +116,22 @@ export function updateGamePuzzle(db, userId, id, body, now = Date.now()) {
     : row.attempts;
   const usedHint = typeof body.usedHint === 'boolean' ? (body.usedHint ? 1 : 0) : row.used_hint;
   const removed = body.removed === true ? 1 : row.removed;
+  const reviewStage = Number.isInteger(body.reviewStage) && body.reviewStage >= 0 && body.reviewStage <= 3
+    ? body.reviewStage
+    : (row.review_stage || 0);
+  const dueAt = Number.isInteger(body.dueAt) && body.dueAt >= 0 && body.dueAt <= 9e15
+    ? body.dueAt
+    : row.due_at;
   db.prepare(`UPDATE game_puzzles
-    SET solved = ?, attempts = ?, used_hint = ?, removed = ?, updated_at = ?
-    WHERE id = ?`).run(solved, attempts, usedHint, removed, now, id);
-  return puzzleView({ ...row, solved, attempts, used_hint: usedHint, created_at: row.created_at });
+    SET solved = ?, attempts = ?, used_hint = ?, removed = ?, review_stage = ?, due_at = ?, updated_at = ?
+    WHERE id = ?`).run(solved, attempts, usedHint, removed, reviewStage, dueAt, now, id);
+  return puzzleView({
+    ...row,
+    solved,
+    attempts,
+    used_hint: usedHint,
+    review_stage: reviewStage,
+    due_at: dueAt,
+    created_at: row.created_at,
+  });
 }

@@ -252,6 +252,13 @@ check('the review fingerprint changes when the moves or the depth change', fp1 !
   store.markMistake(id, { solved: true, attempts: 2, usedHint: true });
   const marked = store.getMistake(id);
   check('a personal puzzle can be marked solved', marked && marked.solved === true && marked.attempts === 2 && marked.usedHint === true);
+  store.markMistake(id, { solved: true, attempts: 3, reviewStage: 1, dueAt: 123 });
+  const scheduled = store.getMistake(id);
+  check('a personal puzzle keeps its review schedule', scheduled && scheduled.reviewStage === 1 && scheduled.dueAt === 123 && scheduled.solved === true);
+  store.markMistake(id, { solved: false, attempts: 4, reviewStage: 0, dueAt: 50 });
+  const missed = store.getMistake(id);
+  check('a miss clears the solved flag and is due again', missed && missed.solved === false && missed.reviewStage === 0 && missed.dueAt === 50);
+  store.markMistake(id, { solved: true, attempts: 5, reviewStage: 1, dueAt: 200 });
   store.saveReview(r);
   check('saving the same review again does not duplicate the puzzle', store.listMistakes().length === 1);
   check('a personal puzzle can be removed', store.removeMistake(id) === true && store.listMistakes().length === 0);

@@ -161,6 +161,13 @@ html[data-theme="ivory"] .mv.current { color: #3a2608; }
 .saved-opening { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 8px; color: var(--gold-ink); font-family: var(--display); overflow-wrap: anywhere; }
 @media (max-width: 640px) { .opening-banner { padding: 7px 8px; } .opening-banner .ob-name { font-size: .95rem; } }
 .opening-banner [hidden] { display: none !important; }
+.ob-book-wrap { margin: 0 0 10px; }
+.ob-book-wrap h3 { margin: 0 0 6px; }
+.ob-book { list-style: none; margin: 0; padding: 0; max-height: 9.5rem; overflow: auto; display: grid; gap: 3px; }
+.ob-book li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: .85rem; }
+.ob-book .ob-san { font-weight: 700; min-width: 3rem; }
+.ob-book .ob-line { color: var(--ink-muted); overflow-wrap: anywhere; }
+.ob-book-wrap[hidden] { display: none !important; }
 
 /* Rated status line in the game sidebar */
 .rating-note { margin: 2px 0 8px; font-size: .9rem; color: var(--ink-muted); border-left: 3px solid var(--line); padding-left: 10px; }

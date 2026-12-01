@@ -164,6 +164,11 @@ await test('a player can read and solve a puzzle from an online game', async () 
     assert.equal(marked.json.puzzle.solved, true);
     const again = await srv.api('GET', '/api/puzzles', { token });
     assert.equal(again.json.puzzles[0].solved, true);
+    const dueAt = 1_700_000_000_000;
+    const scheduled = await srv.api('POST', `/api/puzzles/${id}`, { token, body: { solved: true, attempts: 2, reviewStage: 1, dueAt } });
+    assert.equal(scheduled.status, 200);
+    assert.equal(scheduled.json.puzzle.reviewStage, 1);
+    assert.equal(scheduled.json.puzzle.dueAt, dueAt);
     saveGameReview(srv.db, {
       gameId,
       whiteId: userId,
@@ -187,6 +192,8 @@ await test('a player can read and solve a puzzle from an online game', async () 
     const kept = await srv.api('GET', '/api/puzzles', { token });
     assert.equal(kept.json.puzzles.length, 1);
     assert.equal(kept.json.puzzles[0].solved, true);
+    assert.equal(kept.json.puzzles[0].reviewStage, 1);
+    assert.equal(kept.json.puzzles[0].dueAt, 1_700_000_000_000);
   } finally {
     await srv.close();
   }
