@@ -260,11 +260,13 @@ export function render(root) {
     const colorEl = root.querySelector('input[name="sqt-color"]:checked');
     state.mode = modeEl && MODES.includes(modeEl.value) ? modeEl.value : 'find';
     state.colorChoice = colorEl && ['w', 'b', 'random'].includes(colorEl.value) ? colorEl.value : 'w';
-    const orientation = resolveOrientation(state.colorChoice);
+    const testOpts = (window.__chess && window.__chess.squaresTest) || {};
+    const random = typeof testOpts.random === 'function' ? testOpts.random : Math.random;
+    const orientation = resolveOrientation(state.colorChoice, random);
     if (state.tickTimer) { clearInterval(state.tickTimer); state.tickTimer = 0; }
     setWrong(false);
     clearPicker();
-    round = new TrainerRound({ mode: state.mode, orientation });
+    round = new TrainerRound({ mode: state.mode, orientation, random });
     round.start();
     show($('[data-sqt="setup"]'), false);
     show($('[data-sqt="live"]'), true);
