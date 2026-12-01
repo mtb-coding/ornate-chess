@@ -2,6 +2,8 @@
 
 Ornate Chess is a chess application that runs in the browser. You can play the bot, play a person on the same device, solve puzzles, browse openings, practise endgames, and play online. Online games are checked by the server. Bullet, Blitz, and Rapid each have their own rating. Games against the bot do not change those ratings.
 
+The app is live at [ornate-chess.netlify.app](https://ornate-chess.netlify.app/). The hosted copy has no account server yet, so the online features show as offline there.
+
 Copyright (C) 2026 mtb-coding
 
 This program is free software under the GNU General Public License, version 3. You can redistribute it and change it under the terms of that licence. The full text is in [LICENSE](LICENSE). There is no warranty.
