@@ -32,11 +32,13 @@ const page = await browser.newPage();
 await page.emulate({ viewport: PHONE, userAgent: PHONE_UA });
 const problems = [];
 const results = [];
-page.on('console', (m) => { if (m.type() === 'error') problems.push(`[console.error] ${m.text()} ${m.location() && m.location().url ? '(' + m.location().url + ')' : ''}`); });
-page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
+page.on('console', (m) => { if (m.type() === 'error' && !/ERR_CONNECTION_REFUSED/.test(m.text())) problems.push(`[console.error] ${m.text()} ${m.location() && m.location().url ? '(' + m.location().url + ')' : ''}`); });
+page.on('pageerror', (e) => { if (!/ERR_CONNECTION_REFUSED/.test(e.message)) problems.push(`[pageerror] ${e.message}`); });
 function ignoreFailedRequest(r) {
   const url = r.url();
   if (url.startsWith('blob:')) return true;
+  // The app pings the account server; GUI tests usually have no server on :8488.
+  if (/:8488(?:\/|$)/.test(url) || /\/api\/health(?:\?|$)/.test(url)) return true;
   const err = (r.failure() && r.failure().errorText) || '';
   // Leaving a page that just started Stockfish aborts the in-flight wasm fetch.
   return /stockfish-19-lite-single\.wasm(?:\?|$)/.test(url) && /ERR_ABORTED|NS_BINDING_ABORTED/.test(err);

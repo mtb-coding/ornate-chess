@@ -1,6 +1,8 @@
 // Off-game messages. A vertical list of people, and the open conversation beside it.
 import { esc, formatDate } from './dom.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { markThreadSeen, noteInbox } from './message-notice.js';
 
 const HINT = {
@@ -134,6 +136,11 @@ function paint(root, account, threads, active) {
 }
 
 export async function render(root, { rest } = {}) {
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Messages', titleId: 'title-messages' });
+    bindOfflineRetry(root);
+    return;
+  }
   const token = ++generation;
   const account = readAccount();
   const requested = rest && rest[0] ? decodeURIComponent(rest[0]) : '';

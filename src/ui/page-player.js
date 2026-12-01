@@ -4,6 +4,8 @@ import { CORNER, DIVIDER, ICONS } from './ornament.js';
 import { PACE_LABEL, PACES } from '../online-ratings.js';
 import { CLOCK_PRESETS, clockMark } from './clock.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { refreshFriendNotice } from './friend-notice.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
@@ -60,6 +62,11 @@ function paceCards(ratings) {
 }
 
 export async function render(root, { rest } = {}) {
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Player', titleId: 'title-player' });
+    bindOfflineRetry(root);
+    return;
+  }
   const name = rest && rest[0] ? decodeURIComponent(rest[0]) : '';
   root.innerHTML = `<h1 class="page-title" id="title-player">Player</h1><p class="muted" role="status">The page is loading.</p>`;
   if (!name) {

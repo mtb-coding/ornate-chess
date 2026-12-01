@@ -16,8 +16,8 @@ const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new'
 const page = await browser.newPage();
 const problems = [];
 let pass = 0, fail = 0;
-page.on('console', (m) => { if (m.type() === 'error') problems.push(`[console.error] ${m.text()}`); });
-page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
+page.on('console', (m) => { if (m.type() === 'error' && !/ERR_CONNECTION_REFUSED/.test(m.text())) problems.push(`[console.error] ${m.text()}`); });
+page.on('pageerror', (e) => { if (!/ERR_CONNECTION_REFUSED/.test(e.message)) problems.push(`[pageerror] ${e.message}`); });
 page.on('response', (r) => { if (r.status() >= 400) problems.push(`[http ${r.status()}] ${r.url()}`); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(name, ok, detail = '') { if (ok) pass++; else fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); }

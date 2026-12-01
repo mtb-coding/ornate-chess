@@ -5,6 +5,8 @@ import { esc } from './dom.js';
 import { CORNER, DIVIDER, ICONS } from './ornament.js';
 import { app } from './state.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, offlineLineHtml } from './server-offline.js';
 import { mods } from './modules.js';
 import { mountOnlineGame } from './online-game.js';
 import { storeRatings } from './online-ratings-client.js';
@@ -79,13 +81,14 @@ export async function render(section, ctx) {
     return () => replace(null);
   }
   const account = readAccount();
-  const liveState = account ? await fetchLive() : null;
+  const offline = isServerOffline();
+  const liveState = (!offline && account) ? await fetchLive() : null;
   if (!section.isConnected) return () => replace(null);
-  if (liveState && liveState.game) {
+  if (!offline && liveState && liveState.game) {
     openSocket(section, replace, { resume: true });
     return () => replace(null);
   }
-  if (!liveState && !lobby && liveKey() && account) {
+  if (!offline && !liveState && !lobby && liveKey() && account) {
     openSocket(section, replace, { resume: true });
     return () => replace(null);
   }
@@ -109,7 +112,7 @@ function showLobby(section, replace, liveState) {
     refreshLiveNotice();
     return;
   }
-  if (!readAccount()) {
+  if (!readAccount() || isServerOffline()) {
     replace(mountLobby(section, replace, null));
     return;
   }
@@ -164,14 +167,14 @@ function mountLobby(section, replace, liveState) {
     <div class="frame setup-card">${fc}<div class="frame-inner">
       <h2>Play another person</h2>
       ${DIVIDER}
-      ${account ? '' : '<p class="help">Sign in on the account page to play another person. You can still play the bot on this device.</p>'}
+      ${isServerOffline() ? offlineLineHtml() : `${account ? '' : '<p class="help">Sign in on the account page to play another person. You can still play the bot on this device.</p>'}
       <fieldset><legend>Your colour</legend><div class="choice-row">
         <label class="choice"><input type="radio" name="online-color" value="w"><span><span class="pb-dot w" aria-hidden="true"></span>White</span></label>
         <label class="choice"><input type="radio" name="online-color" value="b"><span><span class="pb-dot b" aria-hidden="true"></span>Black</span></label>
         <label class="choice"><input type="radio" name="online-color" value="random" checked><span>Random</span></label>
       </div></fieldset>
       <p class="help">Random gives you either colour when an opponent is found. The first number is the minutes for each player, and the second is the seconds added after every move. Bullet is expected to last under three minutes, blitz under ten, and rapid ten minutes or more.</p>
-      <div class="play-times">${times}</div>
+      <div class="play-times">${times}</div>`}
     </div></div>
     <div class="frame setup-card">${fc}<div class="frame-inner">
       <h2>Play the bot</h2>
@@ -179,6 +182,7 @@ function mountLobby(section, replace, liveState) {
       <p>The bot is on this device. The next step asks for a colour, a difficulty and an optional clock. A game against the bot does not use the online clock, and it is not rated.</p>
       <div class="btn-row"><a class="btn primary" href="#/play?bot=1" data-play="bot">${ICONS.play}<span>Play the bot</span></a></div>
     </div></div>`;
+  bindOfflineRetry(section);
   section.querySelectorAll('[data-base]').forEach((button) => {
     button.addEventListener('click', () => {
       if (!readAccount()) return;

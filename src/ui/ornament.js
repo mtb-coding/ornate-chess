@@ -58,6 +58,7 @@ export const ICONS = {
   retry: I('M4 12 A8 8 0 1 0 7 6 M4 3 V8 H9'),
   menu: I('M4 7 H20 M4 12 H20 M4 17 H20'),
   close: I('M6 6 L18 18 M18 6 L6 18'),
+  offline: I('M4 5 L20 21 M8 10 A7 7 0 0 1 17.5 16.5 M5.5 13 A10 10 0 0 1 12 8 M12 8 A10 10 0 0 1 18.5 13 M12 18.5 V19'),
   stop: I('M6 6 H18 V18 H6 Z'),
   // Time-control paces. Gold comes from currentColor, the same as the other button icons.
   bullet: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M1.8 9.2 H4.2 M1.8 12 H5 M1.8 14.8 H4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M6.3 7.3 H12.2 L21.2 12 L12.2 16.7 H6.3 Z" fill="currentColor"/></svg>`,

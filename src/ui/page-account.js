@@ -17,6 +17,8 @@ import {
   writeAccount,
   writeSyncState,
 } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
@@ -36,6 +38,11 @@ export async function render(root) {
   if (typeof root.__accountCleanup === 'function') {
     root.__accountCleanup();
     root.__accountCleanup = null;
+  }
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Account', titleId: 'title-account' });
+    bindOfflineRetry(root);
+    return;
   }
   let disposed = false;
   const account = readAccount();

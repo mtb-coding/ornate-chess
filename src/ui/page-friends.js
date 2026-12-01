@@ -3,6 +3,8 @@ import { esc } from './dom.js';
 import { CORNER, DIVIDER, ICONS } from './ornament.js';
 import { CLOCK_PRESETS, clockMark } from './clock.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { noteFriendRequests } from './friend-notice.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
@@ -35,6 +37,11 @@ async function postFriend(account, path, username) {
 }
 
 export async function render(root) {
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Friends', titleId: 'title-friends' });
+    bindOfflineRetry(root);
+    return;
+  }
   const account = readAccount();
   const savedQuery = root.dataset.friendQuery || '';
   root.innerHTML = `

@@ -5,10 +5,10 @@ import path from 'node:path';
 import { openDatabase } from '../server/db.mjs';
 import { createServer } from '../server/index.mjs';
 
-export async function startTestServer() {
+export async function startTestServer({ port = 0 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ornate-server-'));
   const db = openDatabase(path.join(dir, 'test.sqlite'));
-  const srv = await createServer({ db, port: 0 });
+  const srv = await createServer({ db, port });
   return {
     db,
     port: srv.port,
