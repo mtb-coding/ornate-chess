@@ -1,7 +1,7 @@
-Ornate Chess — current features (2026-11-25)
+Ornate Chess — current features (2026-12-01)
 =============================================
 
-Ornate Chess is an installable web app. The pages and the board work offline. Accounts, live games, ratings, and messages need the account server. The source is published at https://github.com/mtb-coding/ornate-chess under the GNU General Public License, version 3.
+Ornate Chess is an installable web app. The pages and the board work offline. Accounts, live games, ratings, and messages need the account server. While the server cannot be reached, Account, Friends, Following, Messages, Leaderboards, and the option to play another person are greyed out with a Server offline notice and a Retry button, and they return on their own once the server is back. The source is published at https://github.com/mtb-coding/ornate-chess under the GNU General Public License, version 3.
 
 Play
 - Play is one screen. The listed time controls start an online game. The bot is on the same screen and is not a separate mode.
@@ -41,6 +41,7 @@ Study
 - Stockfish 19 lite reviews a finished game. Moves are labelled, with an evaluation bar, a graph, an accuracy figure, and the engine's best line.
 - Mistake puzzles come from your own games. There is also a set of tactical puzzles, and the device can generate a puzzle and check it with the engine.
 - The opening library has more than a hundred named openings from the Lichess chess-openings data (CC0).
+- The Square trainer has three modes. Find the square asks you to click a named square, Name the square asks you to name a highlighted square with the file and rank buttons or the keyboard, and Make the move shows a move in algebraic notation for you to play on the board. Each round lasts 30 seconds, you can play as White, Black, or a random colour, and the best and recent scores are kept for each mode and colour.
 - Endgame practice covers basic checkmates, king and pawn endings, rook endings, and queen and minor-piece endings.
 - Analysis loads a saved game, PGN, or FEN, or a position set up by dragging pieces, with the side to move, castling for each side and direction, and en passant, and that setup is separate from playing moves.
 - Saved games on the device can be loaded, renamed, deleted, imported, and exported.
