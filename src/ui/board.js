@@ -30,6 +30,7 @@ export class Board {
     this.drag = null;
     this.busy = false;
     this.onMove = opts.onMove || (() => {});
+    this.onSquare = opts.onSquare || null;
     this.onPremove = opts.onPremove || null;
     this.onClearPremoves = opts.onClearPremoves || null;
     this.premoveColor = null;
@@ -343,7 +344,10 @@ export class Board {
     if (this.selected != null && this.legalTargets.some((m) => m.to === sq)) { await this.tryTarget(sq); return; }
     if (this.selected === sq) { this.clearSelection(); return; }
     if (this.canPick(sq)) this.select(sq);
-    else if (this.selected != null) this.clearSelection();
+    else {
+      if (this.selected != null) this.clearSelection();
+      if (this.onSquare) this.onSquare(sq);
+    }
   }
 
   squareAtPoint(x, y) {

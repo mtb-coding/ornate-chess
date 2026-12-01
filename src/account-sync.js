@@ -11,6 +11,7 @@ export const FIXED_SYNC_KEYS = [
   'puzzle-progress',
   'player-rating',
   'endgame-progress',
+  'square-trainer',
   'reviews-index',
   'mistake-puzzles',
   'gen-pool-v2',

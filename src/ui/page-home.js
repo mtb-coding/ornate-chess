@@ -17,6 +17,7 @@ const CARDS = [
   { href: '#/puzzles/generated', piece: ['b', 'n'], title: 'Generated puzzles', text: 'Solve new puzzles that this device creates on request at an easy, medium or hard level.' },
   { href: '#/openings', piece: ['w', 'b'], title: 'Opening library', text: 'Browse more than one hundred named openings, step through their moves and practise them.' },
   { href: '#/endgames', piece: ['b', 'k'], title: 'Endgame practice', text: 'Practise essential endgame positions against the engine, from the basic checkmates to the Lucena, Philidor and Vancura rook endings.' },
+  { href: '#/squares', piece: ['b', 'r'], title: 'Square trainer', text: 'Find and name squares, or make a given move, in a thirty-second round.' },
   { href: '#/stats', piece: ['w', 'p'], title: 'Progress statistics', text: 'Review your bullet, blitz and rapid ratings, your results, your puzzle accuracy, and the endgame positions you have completed.' },
   { href: '#/analysis', piece: ['b', 'b'], title: 'Analysis', text: 'Load a game, a PGN text or a FEN position and study it with the engine.' },
   { href: '#/saved', piece: ['w', 'r'], title: 'Saved games', text: 'Load, rename, delete, import and export the games stored on this device.' },

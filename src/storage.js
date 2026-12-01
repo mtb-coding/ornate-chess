@@ -32,6 +32,8 @@ loadGameClass().catch(() => {
 import { START_RATING, eloUpdate, isProvisional } from './rating.js';
 import { normalizeOnlineRatings } from './online-ratings.js';
 
+import { sanitizeScores, recordScore as recordTrainerScore } from './square-trainer.js';
+
 export const STORAGE_PREFIX = 'ornate-chess:';
 export const SCHEMA_VERSION = 1;
 export const MAX_SAVED_GAMES = 50;
@@ -45,6 +47,7 @@ const KEYS = {
   playerRating: `${STORAGE_PREFIX}player-rating`,
   onlineRatings: `${STORAGE_PREFIX}online-ratings`,
   endgameProgress: `${STORAGE_PREFIX}endgame-progress`,
+  squareTrainer: `${STORAGE_PREFIX}square-trainer`,
   schema: `${STORAGE_PREFIX}schema`,
 };
 
@@ -733,6 +736,19 @@ export class ChessStorage {
     this._writeJSON(KEYS.endgameProgress, prog);
     return prog;
   }
+
+  // ─── Square trainer scores ─────────────────────────────────────
+
+  getSquareTrainerScores() {
+    return sanitizeScores(this._readJSON(KEYS.squareTrainer, () => ({ version: SCHEMA_VERSION })));
+  }
+
+  recordSquareTrainerScore(mode, color, score) {
+    const next = recordTrainerScore(this.getSquareTrainerScores(), mode, color, score);
+    next.version = SCHEMA_VERSION;
+    this._writeJSON(KEYS.squareTrainer, next);
+    return next;
+  }
 }
 
 /** Default singleton using resolved backend (localStorage or memory). */
@@ -825,6 +841,12 @@ export function getEndgameProgress() {
 }
 export function markEndgame(id, info) {
   return defaultStore().markEndgame(id, info);
+}
+export function getSquareTrainerScores() {
+  return defaultStore().getSquareTrainerScores();
+}
+export function recordSquareTrainerScore(mode, color, score) {
+  return defaultStore().recordSquareTrainerScore(mode, color, score);
 }
 
 /**

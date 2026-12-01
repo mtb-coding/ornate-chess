@@ -517,3 +517,97 @@
 @media (max-width: 640px) {
   .weaknesses-more:not([open]) > *:not(summary) { display: none; }
 }
+
+
+/* Square trainer */
+.page-squares .sqt-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  min-height: 5.2rem;
+}
+.page-squares .sqt-target {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 10vw, 5.2rem);
+  line-height: 1;
+  color: var(--gold-ink);
+  letter-spacing: .04em;
+  min-height: 1em;
+  text-align: center;
+}
+.page-squares .sqt-hud {
+  display: flex;
+  gap: 22px;
+  font-family: var(--display);
+  font-size: 1.25rem;
+}
+.page-squares .sqt-label {
+  font-size: .75rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-right: 4px;
+}
+.page-squares .sqt-picker {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  margin-top: 12px;
+}
+.page-squares .sqt-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.page-squares .sqt-key {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 8px;
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+.page-squares .sqt-key.is-on {
+  border-color: var(--gold);
+  color: var(--gold-ink);
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+.page-squares .sqt-type-wrap { margin: 0; }
+.page-squares .sqt-type {
+  width: 4.8em;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  letter-spacing: .12em;
+  text-transform: lowercase;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg-1);
+  color: var(--ink);
+}
+.page-squares .sqt-final {
+  margin: 0 0 6px;
+  font-family: var(--display);
+  font-size: 1.6rem;
+  color: var(--gold-ink);
+}
+.page-squares .sqt-best-line { margin: 0 0 6px; }
+.page-squares .sqt-recent { margin: 0 0 12px; }
+.page-squares .sqt-best { margin: 8px 0 12px; }
+.page-squares.is-wrong .sqt-target { color: var(--danger); }
+.page-squares.is-wrong .board-frame {
+  box-shadow: 0 0 0 3px var(--danger);
+}
+.page-squares .sq.hint::before { background: rgba(201, 162, 74, .55); }
+@media (prefers-reduced-motion: reduce) {
+  .page-squares.is-wrong .board-frame { box-shadow: 0 0 0 2px var(--danger); }
+}
+@media (max-width: 720px) {
+  .page-squares .sqt-stage { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 4px 0 8px; min-height: 0; }
+  .page-squares .sqt-key { min-width: 44px; min-height: 44px; }
+  .page-squares .sqt-type { min-height: 44px; }
+}
