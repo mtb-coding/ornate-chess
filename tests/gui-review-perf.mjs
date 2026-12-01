@@ -44,8 +44,8 @@ const BASE = `http://127.0.0.1:${server.address().port}/index.html`;
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'] });
 const page = await browser.newPage();
 const problems = [];
-page.on('pageerror', (e) => problems.push(e.message));
-page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+page.on('pageerror', (e) => { if (!/ERR_CONNECTION_REFUSED/.test(e.message)) problems.push(e.message); });
+page.on('console', (m) => { if (m.type() === 'error' && !/ERR_CONNECTION_REFUSED/.test(m.text())) problems.push(m.text()); });
 await page.emulate({ viewport: { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' });
 await page.evaluateOnNewDocument(() => {

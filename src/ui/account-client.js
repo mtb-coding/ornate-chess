@@ -10,6 +10,7 @@ import {
   readSnapshot,
   unsyncedConflicts,
 } from '../account-sync.js';
+import { markServerOffline, markServerOnline } from '../server-status.js';
 
 export const DEFAULT_API_BASE = 'http://127.0.0.1:8488';
 
@@ -119,6 +120,7 @@ async function request(base, path, { method = 'GET', token, body } = {}) {
   } catch {
     const error = new Error('The account server could not be reached. Your games and progress remain on this device.');
     error.offline = true;
+    markServerOffline();
     throw error;
   }
   const text = await response.text();
@@ -129,6 +131,7 @@ async function request(base, path, { method = 'GET', token, body } = {}) {
     error.status = response.status;
     throw error;
   }
+  markServerOnline();
   return json;
 }
 

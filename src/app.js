@@ -8,7 +8,9 @@ import { PIECE_DEFS } from './ui/pieces.js';
 import { setSoundEnabled } from './ui/sound.js';
 import { onSettings } from './ui/state.js';
 import { $, $$, esc } from './ui/dom.js';
-import { footerText, readAccount, syncNow, watchAccountChanges } from './ui/account-client.js';
+import { apiBase, footerText, readAccount, syncNow, watchAccountChanges } from './ui/account-client.js';
+import { configureServerStatus, watchServerStatus, checkServer, onServerStatus, isServerOffline, ONLINE_NAV, REFRESH_PAGES } from './server-status.js';
+import { SERVER_OFFLINE_LABEL, offlineIconHtml } from './ui/server-offline.js';
 import { paintMessageNotice, watchMessageNotice } from './ui/message-notice.js';
 import { watchLiveNotice } from './ui/live-notice.js';
 import { watchFriendNotice } from './ui/friend-notice.js';
@@ -48,7 +50,34 @@ function applySettings(s) {
 function navLink(route) {
   const href = route.id === 'home' ? '#/' : `#/${route.id}`;
   const dot = route.id === 'messages' || route.id === 'friends' ? '<span class="notice-dot" aria-hidden="true"></span>' : '';
-  return `<li><a href="${href}" data-route="${route.id}">${esc(route.label)}${dot}</a></li>`;
+  const offline = isServerOffline() && ONLINE_NAV.includes(route.id);
+  const icon = offline ? offlineIconHtml() : '';
+  const label = offline ? `${esc(route.label)}, ${SERVER_OFFLINE_LABEL}` : esc(route.label);
+  const title = offline ? ` title="${SERVER_OFFLINE_LABEL}"` : '';
+  const cls = offline ? ' class="is-offline"' : '';
+  return `<li><a href="${href}" data-route="${route.id}"${cls}${title} aria-label="${label}">${esc(route.label)}${icon}${dot}</a></li>`;
+}
+
+function paintServerNav() {
+  const offline = isServerOffline();
+  document.body.classList.toggle('server-offline', offline);
+  if (window.__chess) window.__chess.serverOffline = offline;
+  $$('.main-nav a, .more-nav a').forEach((a) => {
+    const id = a.dataset.route;
+    const isOff = offline && ONLINE_NAV.includes(id);
+    a.classList.toggle('is-offline', isOff);
+    const route = ROUTES.find((r) => r.id === id);
+    const name = route ? route.label : id;
+    if (isOff) {
+      a.setAttribute('title', SERVER_OFFLINE_LABEL);
+      a.setAttribute('aria-label', `${name}, ${SERVER_OFFLINE_LABEL}`);
+      if (!a.querySelector('.icon')) a.insertAdjacentHTML('beforeend', offlineIconHtml());
+    } else {
+      a.removeAttribute('title');
+      a.removeAttribute('aria-label');
+      a.querySelector('.icon')?.remove();
+    }
+  });
 }
 
 function buildShell() {
@@ -138,6 +167,8 @@ async function navigate() {
   app.navigated = true;
   window.__chess.page = route.id;
   window.__chess.ready = true;
+  window.__chess.serverOffline = isServerOffline();
+  if (REFRESH_PAGES.includes(route.id)) checkServer();
 }
 
 function shortcutsDialog() {
@@ -163,12 +194,18 @@ function onKey(e) {
 }
 
 async function start() {
-  window.__chess = { ready: false, page: null, stubs: stubsInUse, app };
+  window.__chess = { ready: false, page: null, stubs: stubsInUse, app, serverOffline: false, checkServer };
   await loadModules();
   window.__chess.mods = mods;
   applySettings(settings());
   onSettings(applySettings);
   buildShell();
+  configureServerStatus({ apiBase });
+  watchServerStatus();
+  onServerStatus(() => {
+    paintServerNav();
+    if (current && REFRESH_PAGES.includes(current.id)) navigate();
+  });
   watchAccountChanges();
   watchMessageNotice();
   watchLiveNotice();
@@ -177,9 +214,13 @@ async function start() {
   document.addEventListener('keydown', onKey);
   await navigate();
   const REFRESH_AFTER_SYNC = new Set(['home', 'stats', 'saved', 'puzzles', 'endgames', 'squares', 'settings', 'openings']);
-  void syncNow().then((result) => {
-    if (!result || !result.ok || !result.applied) return;
-    if (REFRESH_AFTER_SYNC.has(window.__chess && window.__chess.page)) navigate();
+  void checkServer().then((ok) => {
+    paintServerNav();
+    if (!ok) return;
+    return syncNow().then((result) => {
+      if (!result || !result.ok || !result.applied) return;
+      if (REFRESH_AFTER_SYNC.has(window.__chess && window.__chess.page)) navigate();
+    });
   }).catch(() => { /* The account page reports sync failures. */ });
   if ('serviceWorker' in navigator) {
     try { await navigator.serviceWorker.register(new URL('sw.js', document.baseURI).href); } catch (err) { console.warn('The service worker was not registered.', err); }

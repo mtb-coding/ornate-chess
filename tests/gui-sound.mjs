@@ -68,7 +68,7 @@ const page = await browser.newPage();
 await page.emulate({ viewport: PHONE, userAgent: PHONE_UA });
 await page.evaluateOnNewDocument(FAKE);
 const problems = [];
-page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
+page.on('pageerror', (e) => { if (!/ERR_CONNECTION_REFUSED/.test(e.message)) problems.push(`[pageerror] ${e.message}`); });
 const results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(name, ok, detail = '') { results.push({ name, ok: !!ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); }

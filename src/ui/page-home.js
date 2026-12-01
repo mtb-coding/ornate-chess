@@ -7,6 +7,8 @@ import { pieceSvg } from './pieces.js';
 import { ratingPanelHtml } from './rating-view.js';
 import { refreshOnlineRatings } from './online-ratings-client.js';
 import { ENDGAMES } from '../data/endgames.js';
+import { isServerOffline } from '../server-status.js';
+import { SERVER_OFFLINE_LABEL, bindOfflineRetry, offlineIconHtml, offlineLineHtml } from './server-offline.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 
@@ -37,7 +39,8 @@ export async function render(root) {
   const total = (mods.puzzleData.PUZZLES || []).length;
   const resumable = auto && auto.game && auto.game.uci && auto.game.uci.length && !auto.game.resultInfo;
   const games = st.listGames();
-  const onlineRatings = await refreshOnlineRatings();
+  const offline = isServerOffline();
+  const onlineRatings = offline ? null : await refreshOnlineRatings();
   let endgameDone = 0;
   try {
     const eg = st.getEndgameProgress ? st.getEndgameProgress() : { positions: {} };
@@ -55,11 +58,16 @@ export async function render(root) {
       </div>
     </div></div>
     ${DIVIDER}
-    <section class="frame rating-panel" aria-labelledby="rating-title">${fc}<div class="frame-inner">${ratingPanelHtml(onlineRatings)}</div></section>
+    <section class="frame rating-panel" aria-labelledby="rating-title">${fc}<div class="frame-inner">${ratingPanelHtml(onlineRatings)}${offline ? offlineLineHtml() : ''}</div></section>
     ${DIVIDER}
     <nav class="card-grid" aria-label="Sections">
-      ${CARDS.map((c) => `<a class="card frame tight" href="${c.href}">${fc}<span class="frame-inner card-inner"><span class="card-piece" aria-hidden="true">${pieceSvg(s.pieceSet, c.piece[0], c.piece[1])}</span>
-        <span class="card-title">${esc(c.title)}</span><span class="card-text">${esc(c.text)}</span></span></a>`).join('')}
+      ${CARDS.map((c) => {
+        const off = offline && c.href === '#/account';
+        const title = off ? `${esc(c.title)}${offlineIconHtml()}` : esc(c.title);
+        const label = off ? ` title="${SERVER_OFFLINE_LABEL}" aria-label="${esc(c.title)}, ${SERVER_OFFLINE_LABEL}"` : '';
+        return `<a class="card frame tight${off ? ' is-offline' : ''}" href="${c.href}"${label}>${fc}<span class="frame-inner card-inner"><span class="card-piece" aria-hidden="true">${pieceSvg(s.pieceSet, c.piece[0], c.piece[1])}</span>
+        <span class="card-title">${title}</span><span class="card-text">${esc(c.text)}</span></span></a>`;
+      }).join('')}
     </nav>
     ${DIVIDER}
     <div class="frame summary">${fc}<div class="frame-inner">
@@ -76,4 +84,5 @@ export async function render(root) {
       <p class="muted">A fuller record of your bullet, blitz and rapid ratings, results, puzzle accuracy and endgame completion is on the <a href="#/stats">statistics page</a>.</p>
       ${resumable ? `<p class="muted">A game in progress was saved automatically on ${esc(formatDate(auto.savedAt))}.</p>` : ''}
     </div></div>`;
+  bindOfflineRetry(root);
 }

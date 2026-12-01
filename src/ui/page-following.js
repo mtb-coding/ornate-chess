@@ -3,6 +3,8 @@ import { esc, formatDate, REASON_TEXT } from './dom.js';
 import { CORNER } from './ornament.js';
 import { PACE_LABEL, PACES } from '../online-ratings.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const OUTCOME = { win: 'Win', loss: 'Loss', draw: 'Draw' };
@@ -13,6 +15,11 @@ function ratingText(pace) {
 }
 
 export async function render(root) {
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Following', titleId: 'title-following' });
+    bindOfflineRetry(root);
+    return;
+  }
   const account = readAccount();
   root.innerHTML = `
     <h1 class="page-title" id="title-following">Following</h1>

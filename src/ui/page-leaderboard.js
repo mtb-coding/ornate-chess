@@ -3,6 +3,8 @@ import { esc } from './dom.js';
 import { CORNER, ICONS } from './ornament.js';
 import { PACE_LABEL, PACES } from '../online-ratings.js';
 import { apiBase, readAccount } from './account-client.js';
+import { isServerOffline } from '../server-status.js';
+import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 
@@ -65,6 +67,11 @@ function table(players, you) {
 }
 
 export async function render(root, { query } = {}) {
+  if (isServerOffline()) {
+    renderOfflinePage(root, { title: 'Leaderboards', titleId: 'title-leaderboard' });
+    bindOfflineRetry(root);
+    return;
+  }
   const params = query || new URLSearchParams();
   const pace = PACES.includes(params.get('pace')) ? params.get('pace') : 'blitz';
   root.innerHTML = `
