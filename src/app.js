@@ -20,6 +20,7 @@ const ROUTES = [
   { id: 'puzzles', label: 'Puzzles', title: 'Puzzles', pin: true, load: () => import('./ui/page-puzzles.js') },
   { id: 'openings', label: 'Openings', title: 'Opening library', load: () => import('./ui/page-openings.js') },
   { id: 'endgames', label: 'Endgames', title: 'Endgame practice', load: () => import('./ui/page-endgames.js') },
+  { id: 'squares', label: 'Square trainer', title: 'Square trainer', load: () => import('./ui/page-squares.js') },
   { id: 'stats', label: 'Stats', title: 'Progress statistics', load: () => import('./ui/page-stats.js') },
   { id: 'leaderboard', label: 'Leaderboards', title: 'Leaderboards', load: () => import('./ui/page-leaderboard.js') },
   { id: 'following', label: 'Following', title: 'Following', load: () => import('./ui/page-following.js') },
@@ -175,7 +176,7 @@ async function start() {
   window.addEventListener('hashchange', navigate);
   document.addEventListener('keydown', onKey);
   await navigate();
-  const REFRESH_AFTER_SYNC = new Set(['home', 'stats', 'saved', 'puzzles', 'endgames', 'settings', 'openings']);
+  const REFRESH_AFTER_SYNC = new Set(['home', 'stats', 'saved', 'puzzles', 'endgames', 'squares', 'settings', 'openings']);
   void syncNow().then((result) => {
     if (!result || !result.ok || !result.applied) return;
     if (REFRESH_AFTER_SYNC.has(window.__chess && window.__chess.page)) navigate();
