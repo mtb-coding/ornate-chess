@@ -239,7 +239,7 @@ await step('My mistakes list and solve', async () => {
   const cardText = await text('.mistake-grid li');
   check('the mistake card does not run the status into a confirmation sentence', !/Unsolved The engine/.test(cardText), cardText.slice(0, 220));
   const chips = await page.$$eval('.mistake-grid .mistake-chip', (els) => els.map((e) => e.textContent.trim()));
-  check('the mistake card shows a compact Unsolved status chip', chips.includes('Unsolved'), chips.join(','));
+  check('the mistake card shows a compact Due status chip for an unsolved puzzle', chips.includes('Due'), chips.join(','));
   await page.screenshot({ path: path.join(SHOTS, 'mistakes-1280.png') });
   await page.screenshot({ path: path.join(SHOTS, 'review2-weaknesses-1280.png'), fullPage: true });
   const href = await page.$eval('.mistake-grid a.btn', (a) => a.getAttribute('href'));

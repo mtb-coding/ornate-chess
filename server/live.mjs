@@ -78,8 +78,8 @@ export function createLive(db) {
     INSERT INTO live_games (
       id, base_ms, inc_ms, black_base_ms, white_id, black_id, white_name, black_name,
       game_json, w_ms, b_ms, turn_started_at, status, result, result_reason,
-      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending, rating_note
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       game_json = excluded.game_json,
       w_ms = excluded.w_ms,
@@ -94,7 +94,8 @@ export function createLive(db) {
       chat_status = excluded.chat_status,
       chat_by = excluded.chat_by,
       chat_json = excluded.chat_json,
-      rating_pending = excluded.rating_pending
+      rating_pending = excluded.rating_pending,
+      rating_note = excluded.rating_note
   `);
   const recentStmt = db.prepare(`
     SELECT * FROM live_games
@@ -146,6 +147,7 @@ export function createLive(db) {
       row.drawOffer, row.createdAt, row.updatedAt, JSON.stringify(row.moveTimes || []),
       row.chatStatus || 'closed', row.chatBy || null, JSON.stringify(row.chatMessages || []),
       row.ratingPending ? 1 : 0,
+      row.ratingNote || null,
     );
   }
 
@@ -213,11 +215,13 @@ export function createLive(db) {
     const pace = row.ply >= 1 ? paceForClock(Math.max(row.baseMs, blackBaseOf(row)), row.incMs) : null;
     const rated = Boolean(pace && row.result);
     row.ratingFor = null;
+    row.ratingNote = null;
     row.ratingPending = rated;
     db.exec('BEGIN IMMEDIATE');
     try {
       if (rated) {
         row.ratingFor = rateRow(row, pace, now);
+        row.ratingNote = noteOf(row.ratingFor);
         row.ratingPending = false;
       }
       save(row);
@@ -226,6 +230,7 @@ export function createLive(db) {
       try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
       console.error('[rating]', err && err.message ? err.message : err);
       row.ratingFor = null;
+      row.ratingNote = null;
       row.ratingPending = rated;
       save(row);
     }
@@ -240,8 +245,14 @@ export function createLive(db) {
     forgetActive(row);
   }
 
+  function noteOf(ratingFor) {
+    const first = ratingFor ? Object.values(ratingFor)[0] : null;
+    return first && first.unrated ? first.unrated : null;
+  }
+
   function rateRow(row, pace, now) {
     return rateGame(db, {
+      gameId: row.id,
       pace,
       whiteId: row.whiteId,
       blackId: row.blackId,
@@ -259,10 +270,13 @@ export function createLive(db) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (ratingDoneStmt.run(stored.id).changes === 1 && pace) {
-          rateRow({
+          const scored = rateRow({
+            id: stored.id,
             whiteId: stored.white_id, blackId: stored.black_id, result: stored.result,
             whiteName: stored.white_name, blackName: stored.black_name,
           }, pace, stored.updated_at || now);
+          const note = noteOf(scored);
+          if (note) db.prepare('UPDATE live_games SET rating_note = ? WHERE id = ?').run(note, stored.id);
         }
         db.exec('COMMIT');
       } catch (err) {

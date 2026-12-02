@@ -297,6 +297,10 @@ export function openDatabase(file = DEFAULT_DB_PATH) {
     addColumn(db, 'game_puzzles', 'due_at', 'due_at INTEGER');
     version = 15;
   }
+  if (version < 16) {
+    addColumn(db, 'live_games', 'rating_note', 'rating_note TEXT');
+    version = 16;
+  }
   db.exec(`PRAGMA user_version = ${version}`);
   return db;
 }

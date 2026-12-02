@@ -361,6 +361,7 @@ export function mountOnlineGame(section, initial, actions) {
 
   function ratingLine() {
     if (!state.rating) return '';
+    if (state.rating.unrated === 'farming') return 'Unrated (farming). These two players have played many games against each other recently, so this game did not change either rating.';
     const name = (PACE_LABEL[state.rating.pace] || 'Online').toLowerCase();
     const now = formatGlicko(state.rating.after, state.rating.deviation);
     const points = Math.abs(state.rating.delta);

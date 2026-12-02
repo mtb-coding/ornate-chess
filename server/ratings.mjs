@@ -5,6 +5,7 @@ import { clockMark } from '../src/clock-presets.js';
 import {
   PACES, applyPaceGame, blankOnlineRatings, normalizeOnlineRatings, normalizePace,
 } from '../src/online-ratings.js';
+import { FARM_NOTE, pairHistory } from './farming.mjs';
 
 const UPSERT = `
 INSERT INTO pace_ratings (
@@ -95,13 +96,24 @@ function summary(pace, before, after) {
 /**
  * Score one finished game for both players, using each rating from before
  * the game. result is 1-0, 0-1 or 1/2-1/2. Returns a summary for each id,
- * including that player's full rating document.
+ * including that player's full rating document. A pair that has farmed ratings
+ * (see farming.mjs) is not scored: each summary has unrated = 'farming' and no change.
  */
-export function rateGame(db, { pace, whiteId, blackId, result, now, whiteName, blackName }) {
+export function rateGame(db, { pace, whiteId, blackId, result, now, whiteName, blackName, gameId = '' }) {
   if (!PACES.includes(pace)) throw new Error('The pace must be bullet, blitz or rapid.');
   if (result !== '1-0' && result !== '0-1' && result !== '1/2-1/2') return null;
   const whiteDoc = readRatings(db, whiteId);
   const blackDoc = readRatings(db, blackId);
+  // A pair that keeps playing one-sided games in one pace stops changing ratings.
+  if (pairHistory(db, { pace, whiteId, blackId, gameId, now }).farming) {
+    const white = summary(pace, whiteDoc[pace], whiteDoc[pace]);
+    const black = summary(pace, blackDoc[pace], blackDoc[pace]);
+    white.unrated = FARM_NOTE;
+    black.unrated = FARM_NOTE;
+    white.document = whiteDoc;
+    black.document = blackDoc;
+    return { [whiteId]: white, [blackId]: black };
+  }
   const whiteBefore = whiteDoc[pace];
   const blackBefore = blackDoc[pace];
   const whiteScore = result === '1-0' ? 1 : result === '0-1' ? 0 : 0.5;

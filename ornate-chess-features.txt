@@ -29,6 +29,7 @@ Ratings and fair play
 - Bullet, blitz, and rapid each have their own Glicko-2 rating. The pace is the starting time plus forty increments: under three minutes is bullet, under ten is blitz, and ten or more is rapid.
 - Only a finished online game with at least one move changes a rating. The bot does not.
 - A new rating is provisional. The displayed peak ignores provisional results.
+- A rated pair is checked for rating farming. When two accounts have played more than three finished games against each other in the same pace within seven days, and one of them has won at least ninety percent of those games, their next games in that pace are saved as finished but are unrated. Neither rating changes, the result is marked Unrated (farming), and every finished game with at least one move counts, including early resignations and timeouts. Draws do not count as wins, and each pace is counted separately.
 - Each pace has a leaderboard of stable ratings. A player is left off one list after two games in that category matched the engine unusually closely. The rating itself is not changed. Each move keeps the time spent on it. An appeal is decided at once from those times. It is not read by a person, and the rating is not changed.
 
 People
