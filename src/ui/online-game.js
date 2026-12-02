@@ -14,11 +14,26 @@ import { storeRatings } from './online-ratings-client.js';
 import { noteLiveBoard } from './live-notice.js';
 import { PREMOVE_LIMIT, previewPremoves } from '../premove.js';
 import { setBookMoves } from './opening-book.js';
+import { countryName, flagHtml } from '../countries.js';
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 
 function sideName(state, color) {
   const seat = color === 'w' ? state.white : state.black;
   return color === state.you ? `${seat.username} (you)` : seat.username;
+}
+
+function seatLine(state, color) {
+  const seat = color === 'w' ? state.white : state.black;
+  const code = seat && typeof seat.country === 'string' ? seat.country : '';
+  const place = countryName(code);
+  const flag = flagHtml(code);
+  const flagMark = flag && place
+    ? `<span class="flag" role="img" aria-label="${esc(place)}">${flag}</span>`
+    : '';
+  const bio = seat && seat.bio
+    ? `<span class="pb-bio" title="${esc(seat.bio)}">${esc(seat.bio)}</span>`
+    : '';
+  return `<span class="pb-who">${flagMark}<span class="pb-name">${esc(sideName(state, color))}</span>${bio}</span>`;
 }
 
 function moveList(game) {
@@ -236,7 +251,7 @@ export function mountOnlineGame(section, initial, actions) {
       const turn = state.status === 'live' && parsed.turn === color;
       bar.className = `player-bar${turn ? ' to-move' : ''}`;
       bar.dataset.slot = slot;
-      bar.innerHTML = `<span class="pb-dot ${color}" aria-hidden="true"></span><span class="pb-name">${esc(sideName(state, color))}</span><span class="pb-clock" data-clock="${color}" role="timer" aria-label="${color === 'w' ? 'White' : 'Black'} clock"></span>`;
+      bar.innerHTML = `<span class="pb-dot ${color}" aria-hidden="true"></span>${seatLine(state, color)}<span class="pb-clock" data-clock="${color}" role="timer" aria-label="${color === 'w' ? 'White' : 'Black'} clock"></span>`;
     }
     board.setOptions({ orientation: bottom });
     board.setPosition(parsed.position, { lastMove: parsed.lastMove, animate: sound && parsed.length > 0 });
@@ -357,6 +372,20 @@ export function mountOnlineGame(section, initial, actions) {
     }
   });
 
+  function sendFocus(away) {
+    if (state.status !== 'live' || !state.id) return;
+    actions.send({ type: 'focus', gameId: state.id, away });
+  }
+  function onVisibility() {
+    sendFocus(document.visibilityState === 'hidden');
+  }
+  function onWindowBlur() { sendFocus(true); }
+  function onWindowFocus() { sendFocus(false); }
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('blur', onWindowBlur);
+  window.addEventListener('focus', onWindowFocus);
+  if (document.visibilityState === 'hidden') sendFocus(true);
+
   paint(false);
 
   function ratingLine() {
@@ -408,6 +437,9 @@ export function mountOnlineGame(section, initial, actions) {
       }
     },
     destroy() {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
       clearInterval(timer);
       unsub();
       board.setMovable(null);

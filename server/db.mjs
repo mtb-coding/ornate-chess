@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.join(SERVER_DIR, 'data', 'ornate.sqlite');
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 18;
 
 const LIVE_GAMES_SQL = `
 CREATE TABLE IF NOT EXISTS live_games (
@@ -300,6 +300,43 @@ export function openDatabase(file = DEFAULT_DB_PATH) {
   if (version < 16) {
     addColumn(db, 'live_games', 'rating_note', 'rating_note TEXT');
     version = 16;
+  }
+  if (version < 17) {
+    db.exec(`CREATE TABLE IF NOT EXISTS blocks (
+      blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (blocker_id, blocked_id)
+    );
+    CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks(blocked_id);
+    CREATE TABLE IF NOT EXISTS reports (
+      id TEXT PRIMARY KEY,
+      reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      game_id TEXT,
+      reason TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS reports_created ON reports(created_at);
+    CREATE TABLE IF NOT EXISTS focus_signals (
+      game_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      pace TEXT NOT NULL,
+      strong_moves INTEGER NOT NULL,
+      away_moves INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, user_id)
+    );`);
+    addColumn(db, 'live_games', 'focus_json', "focus_json TEXT NOT NULL DEFAULT '[]'");
+    version = 17;
+  }
+  if (version < 18) {
+    // A database that ran the social migration before the rating note existed is already at 17.
+    addColumn(db, 'live_games', 'rating_note', 'rating_note TEXT');
+    addColumn(db, 'users', 'bio', "bio TEXT NOT NULL DEFAULT ''");
+    addColumn(db, 'users', 'country', "country TEXT NOT NULL DEFAULT ''");
+    version = 18;
   }
   db.exec(`PRAGMA user_version = ${version}`);
   return db;

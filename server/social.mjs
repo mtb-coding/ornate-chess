@@ -1,10 +1,12 @@
 // Public player pages and one-way follows. Ratings and finished games are visible.
 // Cheat marks are not.
 import { clockMark } from '../src/clock-presets.js';
+import { BIO_MAX, isCountry } from '../src/countries.js';
 import { PACES } from '../src/online-ratings.js';
 import { PROVISIONAL_DEVIATION } from '../src/glicko.js';
 import { HttpError } from './errors.mjs';
 import { friendState } from './friends.mjs';
+import { isBlocked, refuseIfBlocked } from './blocks.mjs';
 
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
 const FOLLOW_LIMIT = 200;
@@ -21,7 +23,7 @@ function checkUsername(username) {
 
 function findUser(db, username) {
   const name = checkUsername(username);
-  const row = db.prepare('SELECT id, username, created_at FROM users WHERE username_fold = ?').get(name.toLowerCase());
+  const row = db.prepare('SELECT id, username, created_at, bio, country FROM users WHERE username_fold = ?').get(name.toLowerCase());
   if (!row) throw new HttpError(404, 'That player could not be found.');
   return row;
 }
@@ -131,16 +133,35 @@ export function playerProfile(db, username, viewerId = null) {
     you: viewerId === user.id,
     following,
     friend: viewerId ? friendState(db, viewerId, user.id) : null,
+    blocked: viewerId ? isBlocked(db, viewerId, user.id) : null,
     followers,
     followingCount,
+    bio: user.bio || '',
+    country: user.country || '',
     ratings: ratingsFor(db, user.id),
     games: recentGames(db, [user.id], PROFILE_GAMES),
   };
 }
 
+export function updateProfile(db, userId, body) {
+  if (!body || typeof body.bio !== 'string') throw new HttpError(400, 'A bio must be 160 characters or fewer.');
+  const bio = body.bio.replace(/[\t\r\n]+/g, ' ').trim();
+  if (bio.length > BIO_MAX) throw new HttpError(400, 'A bio must be 160 characters or fewer.');
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(bio)) {
+    throw new HttpError(400, 'A bio cannot include control characters.');
+  }
+  const country = body && typeof body.country === 'string' ? body.country : null;
+  if (country == null || (country !== '' && !isCountry(country))) {
+    throw new HttpError(400, 'Choose a country from the list.');
+  }
+  db.prepare('UPDATE users SET bio = ?, country = ? WHERE id = ?').run(bio, country, userId);
+  return { bio, country };
+}
+
 export function followPlayer(db, followerId, username, now = Date.now()) {
   const user = findUser(db, username);
   if (user.id === followerId) throw new HttpError(400, 'You cannot follow your own account.');
+  refuseIfBlocked(db, followerId, user.id);
   const existing = db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(followerId, user.id);
   if (existing) return { following: true, username: user.username };
   const count = db.prepare('SELECT COUNT(*) AS n FROM follows WHERE follower_id = ?').get(followerId).n;

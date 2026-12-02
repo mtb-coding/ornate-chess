@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { ONLINE_CLOCK_ERROR, parseOnlineClock } from '../src/clock-presets.js';
 import { HttpError } from './errors.mjs';
+import { refuseIfBlocked } from './blocks.mjs';
 
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
 const CHALLENGE_MS = 15 * 60 * 1000;
@@ -54,6 +55,7 @@ export function createChallenge(db, hub, fromUser, body, now = Date.now()) {
   const target = db.prepare('SELECT id, username FROM users WHERE username_fold = ?').get(username.toLowerCase());
   if (!target) throw new HttpError(404, 'That player could not be found.');
   if (target.id === fromUser.id) throw new HttpError(400, 'You cannot challenge your own account.');
+  refuseIfBlocked(db, fromUser.id, target.id);
   const clock = clockFrom(body);
   if (!clock) throw new HttpError(400, ONLINE_CLOCK_ERROR);
   const color = body && body.color;

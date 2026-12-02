@@ -1,5 +1,6 @@
 // Mutual friends. A request waits until the other player accepts.
 import { HttpError } from './errors.mjs';
+import { listBlocked, refuseIfBlocked } from './blocks.mjs';
 
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
 const SEARCH = /^[A-Za-z0-9_]{2,24}$/;
@@ -74,7 +75,7 @@ export function listFriends(db, userId) {
   friends.sort(byName);
   incoming.sort(byName);
   outgoing.sort(byName);
-  return { friends, incoming, outgoing };
+  return { friends, incoming, outgoing, blocked: listBlocked(db, userId) };
 }
 
 export function searchPlayers(db, userId, query) {
@@ -92,6 +93,7 @@ export function searchPlayers(db, userId, query) {
 export function requestFriend(db, userId, username, now = Date.now()) {
   const other = findUser(db, username);
   if (other.id === userId) throw new HttpError(400, 'You cannot send a friend request to your own account.');
+  refuseIfBlocked(db, userId, other.id);
   const existing = rowFor(db, userId, other.id);
   if (existing && existing.status === 'accepted') throw new HttpError(400, 'You are already friends.');
   if (existing && existing.requested_by === userId) throw new HttpError(400, 'A friend request is already waiting.');

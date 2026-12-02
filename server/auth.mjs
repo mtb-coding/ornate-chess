@@ -180,7 +180,7 @@ export function userFromAuthorization(db, header, now = Date.now()) {
   const match = typeof header === 'string' ? /^Bearer\s+(\S+)\s*$/i.exec(header) : null;
   if (!match) return null;
   const row = db.prepare(`
-    SELECT u.id, u.username, u.created_at, u.email, u.email_verified, s.id AS session_id, s.expires_at
+    SELECT u.id, u.username, u.created_at, u.email, u.email_verified, u.bio, u.country, s.id AS session_id, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
   `).get(tokenHash(match[1]));
@@ -194,6 +194,8 @@ export function userFromAuthorization(db, header, now = Date.now()) {
     sessionId: row.session_id,
     email: row.email || '',
     emailVerified: row.email_verified === 1,
+    bio: row.bio || '',
+    country: row.country || '',
   };
 }
 

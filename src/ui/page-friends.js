@@ -73,9 +73,11 @@ export async function render(root) {
   const friends = body.friends || [];
   const incoming = body.incoming || [];
   const outgoing = body.outgoing || [];
+  const blocked = body.blocked || [];
   noteFriendRequests(incoming.length);
   const requestRows = incoming.map((player) => `<li><span>${esc(player.username)} sent you a friend request.</span><button class="btn primary" type="button" data-accept="${esc(player.username)}">Accept</button><button class="btn" type="button" data-decline="${esc(player.username)}">Decline</button></li>`).join('');
   const waitingRows = outgoing.map((player) => `<li><span>A friend request to ${esc(player.username)} is waiting.</span><button class="btn" type="button" data-decline="${esc(player.username)}">Cancel</button></li>`).join('');
+  const blockedRows = blocked.map((player) => `<li><a href="#/player/${encodeURIComponent(player.username)}">${esc(player.username)}</a><button class="btn" type="button" data-unblock="${esc(player.username)}">Unblock</button></li>`).join('');
   const friendRows = friends.map((player) => `<li>
     <a href="#/player/${encodeURIComponent(player.username)}">${esc(player.username)}</a>
     <div class="btn-row">
@@ -110,15 +112,20 @@ export async function render(root) {
     <h2>Friends</h2>
     ${friends.length
       ? `<ul class="follow-list friend-list">${friendRows}</ul>`
-      : `<div class="frame">${fc}<div class="frame-inner"><h2>Nobody yet</h2><p>Search for a player to send a friend request.</p></div></div>`}`;
+      : `<div class="frame">${fc}<div class="frame-inner"><h2>Nobody yet</h2><p>Search for a player to send a friend request.</p></div></div>`}
+    ${blocked.length ? `<h2>Blocked</h2><p class="help">A blocked player is not told.</p><ul class="follow-list">${blockedRows}</ul>` : ''}`;
   const status = root.querySelector('.friend-status');
   const setStatus = (text) => { if (status) status.textContent = text; };
 
-  async function act(path, username, pendingText) {
+  async function act(path, username, pendingText, doneText) {
     setStatus(pendingText);
     await postFriend(account, path, username);
     root.dataset.friendQuery = root.querySelector('#friend-search').value.trim();
     if (root.isConnected) await render(root);
+    if (doneText && root.isConnected) {
+      const next = root.querySelector('.friend-status');
+      if (next) next.textContent = doneText;
+    }
   }
 
   root.querySelector('.follow-form').addEventListener('submit', async (event) => {
@@ -179,6 +186,13 @@ export async function render(root) {
         button.disabled = true;
         try { await act('/api/friends/remove', button.dataset.remove, 'This player is being removed from the friend list.'); }
         catch (err) { button.disabled = false; setStatus(err.message || 'This player could not be removed.'); }
+      });
+    });
+    scope.querySelectorAll('[data-unblock]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try { await act('/api/blocks/remove', button.dataset.unblock, 'The block is being removed.', 'This player is no longer blocked.'); }
+        catch (err) { button.disabled = false; setStatus(err.message || 'This player could not be unblocked.'); }
       });
     });
   }

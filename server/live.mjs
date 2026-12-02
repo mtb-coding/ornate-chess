@@ -66,6 +66,16 @@ function moveTimesFrom(raw) {
   }
 }
 
+function focusFrom(raw) {
+  try {
+    const value = JSON.parse(raw || '[]');
+    if (!Array.isArray(value)) return [];
+    return value.filter((event) => event && typeof event.userId === 'string' && typeof event.away === 'boolean' && Number.isInteger(event.ply) && event.ply >= 0).slice(-200);
+  } catch {
+    return [];
+  }
+}
+
 export function createLive(db) {
   const games = new Map();
   const byUser = new Map();
@@ -78,8 +88,8 @@ export function createLive(db) {
     INSERT INTO live_games (
       id, base_ms, inc_ms, black_base_ms, white_id, black_id, white_name, black_name,
       game_json, w_ms, b_ms, turn_started_at, status, result, result_reason,
-      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending, rating_note
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      draw_offer, created_at, updated_at, move_times_json, chat_status, chat_by, chat_json, rating_pending, rating_note, focus_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       game_json = excluded.game_json,
       w_ms = excluded.w_ms,
@@ -95,7 +105,8 @@ export function createLive(db) {
       chat_by = excluded.chat_by,
       chat_json = excluded.chat_json,
       rating_pending = excluded.rating_pending,
-      rating_note = excluded.rating_note
+      rating_note = excluded.rating_note,
+      focus_json = excluded.focus_json
   `);
   const recentStmt = db.prepare(`
     SELECT * FROM live_games
@@ -105,6 +116,7 @@ export function createLive(db) {
   const finishedStmt = db.prepare('SELECT * FROM live_games WHERE id = ?');
   const pendingRatingsStmt = db.prepare(`SELECT * FROM live_games WHERE status = 'finished' AND rating_pending = 1 LIMIT 20`);
   const ratingDoneStmt = db.prepare('UPDATE live_games SET rating_pending = 0 WHERE id = ? AND rating_pending = 1');
+  const profileStmt = db.prepare('SELECT bio, country FROM users WHERE id = ?');
   const RATING_RETRY_MS = 60_000;
   let lastRatingRetry = 0;
 
@@ -148,7 +160,23 @@ export function createLive(db) {
       row.chatStatus || 'closed', row.chatBy || null, JSON.stringify(row.chatMessages || []),
       row.ratingPending ? 1 : 0,
       row.ratingNote || null,
+      JSON.stringify(row.focusEvents || []),
     );
+  }
+
+  function seatProfile(id, username) {
+    // A socket can close after the database is already closed.
+    let stored = null;
+    try { stored = profileStmt.get(id); }
+    catch (err) {
+      if (!err || err.code !== 'ERR_INVALID_STATE') throw err;
+    }
+    return {
+      id,
+      username,
+      bio: stored && stored.bio ? stored.bio : '',
+      country: stored && stored.country ? stored.country : '',
+    };
   }
 
   function view(row, userId, now) {
@@ -158,8 +186,8 @@ export function createLive(db) {
       id: row.id,
       baseMs: row.baseMs,
       incMs: row.incMs,
-      white: { id: row.whiteId, username: row.whiteName },
-      black: { id: row.blackId, username: row.blackName },
+      white: seatProfile(row.whiteId, row.whiteName),
+      black: seatProfile(row.blackId, row.blackName),
       you,
       game: JSON.parse(row.gameJson),
       wMs: row.wMs,
@@ -348,6 +376,7 @@ export function createLive(db) {
         turn: game.turn,
         ply: game.length,
         moveTimes: moveTimesFrom(stored.move_times_json),
+        focusEvents: focusFrom(stored.focus_json),
         ...chatFrom(stored),
         premoves: { w: [], b: [] },
         premoveGeneration: { w: 0, b: 0 },
@@ -492,6 +521,7 @@ export function createLive(db) {
       turn: 'w',
       ply: 0,
       moveTimes: [],
+      focusEvents: [],
       chatStatus: 'closed',
       chatBy: null,
       chatMessages: [],
@@ -776,6 +806,22 @@ export function createLive(db) {
       }
       if (msg.type === 'rematch' || msg.type === 'rematch-accept' || msg.type === 'rematch-decline') {
         handleRematch(user, msg, now);
+        return;
+      }
+      // Stored for a later review. It is not broadcast, and it does not change the clock or the rating.
+      if (msg.type === 'focus') {
+        const seated = gameFor(user.id);
+        if (!seated || seated.status !== 'live') return;
+        if (msg.gameId && msg.gameId !== seated.id) return;
+        if (typeof msg.away !== 'boolean') return;
+        if (!Array.isArray(seated.focusEvents)) seated.focusEvents = [];
+        const ply = seated.ply || 0;
+        const lastEvent = seated.focusEvents[seated.focusEvents.length - 1];
+        if (lastEvent && lastEvent.userId === user.id && lastEvent.away === msg.away && lastEvent.ply === ply) return;
+        seated.focusEvents.push({ userId: user.id, ply, away: msg.away, at: now });
+        if (seated.focusEvents.length > 200) seated.focusEvents.splice(0, seated.focusEvents.length - 200);
+        seated.updatedAt = now;
+        save(seated);
         return;
       }
       const row = gameFor(user.id);

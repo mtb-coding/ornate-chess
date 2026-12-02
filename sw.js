@@ -2,7 +2,7 @@
 // CACHE whenever shipped files change so older caches are dropped on activate.
 // While online, responses are taken from the network first so a new deploy is
 // not hidden by a stale cache. The cache is used only when the network fails.
-const CACHE = 'ornate-chess-2026-12-01-r3';
+const CACHE = 'ornate-chess-2026-12-02-r1';
 const PRECACHE = [
   './',
   './index.html',
@@ -20,6 +20,7 @@ const PRECACHE = [
   './src/app.js',
   './src/boot-theme.js',
   './src/clock-presets.js',
+  './src/countries.js',
   './src/custom-clock.js',
   './src/premove.js',
   './src/setup-position.js',

@@ -2,6 +2,7 @@
 // before either person can send another.
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './errors.mjs';
+import { refuseIfBlocked } from './blocks.mjs';
 
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
 const TEXT_MAX = 500;
@@ -105,6 +106,7 @@ export function sendMessage(db, userId, username, text, now = Date.now()) {
   const body = checkText(text);
   const other = findUser(db, username);
   if (other.id === userId) throw new HttpError(400, 'You cannot message your own account.');
+  refuseIfBlocked(db, userId, other.id);
   assertRate(db, userId, now);
   const thread = findThread(db, userId, other.id);
   if (thread && thread.status === 'declined') throw new HttpError(400, 'This player has declined messages.');

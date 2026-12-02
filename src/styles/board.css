@@ -74,6 +74,10 @@ html[data-board="walnut"] .sq.dark { background-image: var(--wood-dark); backgro
 .pb-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--gold); flex: none; }
 .pb-dot.w { background: #f5ecd6; } .pb-dot.b { background: #15100b; }
 .pb-name { font-variant: small-caps; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pb-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.pb-who .pb-name { flex: 0 1 auto; min-width: 0; }
+.pb-who:has(.pb-bio) .pb-name { max-width: 58%; }
+.pb-bio { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-variant: normal; letter-spacing: normal; }
 .pb-caps { display: flex; align-items: center; flex-wrap: wrap; flex: 1; min-width: 0; }
 .cap { width: 20px; height: 20px; margin-right: -6px; display: inline-block; }
 .cap svg { width: 100%; height: 100%; }
