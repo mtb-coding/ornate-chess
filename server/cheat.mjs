@@ -13,6 +13,7 @@ export const CHEAT_MAX_AVERAGE_LOSS = 2;
 export const CHEAT_HIDE_AFTER = 2;
 export const CHEAT_FAST_SHARE = 0.8;
 export const APPEAL_NOTE_MAX = 400;
+export const FOCUS_SIGNAL_MIN = 3;
 const LIST_LIMIT = 100;
 
 const ACTIVE_FLAGS = 'cleared_at IS NULL';
@@ -232,4 +233,53 @@ export function leaderboard(db, pace, userId = null) {
     };
   }
   return { pace, players, you };
+}
+
+function consideredStrong(move) {
+  return !!(move && move.color && !move.isBook && !move.forced && move.legalCount > 1
+    && move.bestUci && move.uci === move.bestUci);
+}
+
+// A tab that was away just before several engine-matching moves is recorded.
+// The row does not change a rating and does not leave a player off a leaderboard.
+/** That player's engine-matching moves whose think included a report that the tab was away. */
+export function focusAwayMoves(moves, events, userId, color) {
+  const awayPly = new Set();
+  for (const event of events || []) {
+    if (!event || event.userId !== userId || !event.away) continue;
+    if (Number.isInteger(event.ply) && event.ply >= 0) awayPly.add(event.ply);
+  }
+  let strong = 0;
+  let away = 0;
+  (moves || []).forEach((move, index) => {
+    if (color && move.color !== color) return;
+    if (!consideredStrong(move)) return;
+    strong += 1;
+    if (awayPly.has(index)) away += 1;
+  });
+  return { strong, away };
+}
+
+export function recordFocusSignals(db, { gameId, whiteId, blackId, pace, moves, events, now = Date.now() } = {}) {
+  if (!PACES.includes(pace)) return { signals: 0 };
+  let signals = 0;
+  const insert = db.prepare(`INSERT INTO focus_signals (game_id, user_id, pace, strong_moves, away_moves, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(game_id, user_id) DO UPDATE SET
+      pace = excluded.pace,
+      strong_moves = excluded.strong_moves,
+      away_moves = excluded.away_moves,
+      created_at = excluded.created_at`);
+  const remove = db.prepare('DELETE FROM focus_signals WHERE game_id = ? AND user_id = ?');
+  for (const [userId, color] of [[whiteId, 'w'], [blackId, 'b']]) {
+    if (!userId) continue;
+    const count = focusAwayMoves(moves, events, userId, color);
+    if (count.away < FOCUS_SIGNAL_MIN) {
+      remove.run(gameId, userId);
+      continue;
+    }
+    insert.run(gameId, userId, pace, count.strong, count.away, now);
+    signals += 1;
+  }
+  return { signals };
 }

@@ -12,8 +12,10 @@ import { createLive } from './live.mjs';
 import { leaderboard, submitAppeal } from './cheat.mjs';
 import { listGamePuzzles, readGameReview, updateGamePuzzle } from './reviews.mjs';
 import { acceptChallenge, createChallenge, declineChallenge, listChallenges } from './challenges.mjs';
-import { followPlayer, followingFeed, playerProfile, readFinishedGame, unfollowPlayer } from './social.mjs';
+import { followPlayer, followingFeed, playerProfile, readFinishedGame, unfollowPlayer, updateProfile } from './social.mjs';
 import { acceptFriend, declineFriend, listFriends, removeFriend, requestFriend, searchPlayers } from './friends.mjs';
+import { blockPlayer, unblockPlayer } from './blocks.mjs';
+import { submitReport } from './reports.mjs';
 import { acceptMessage, declineMessage, listThreads, readThread, sendMessage } from './messages.mjs';
 import { getSync, putSync } from './sync.mjs';
 
@@ -244,7 +246,13 @@ async function handle(req, res, db, hub) {
   }
   if (req.method === 'GET' && pathName === '/api/auth/me') {
     const user = requireUser(db, req);
-    send(res, 200, { user: { id: user.id, username: user.username, createdAt: user.createdAt, email: user.email || '', emailVerified: Boolean(user.emailVerified) } });
+    send(res, 200, { user: { id: user.id, username: user.username, createdAt: user.createdAt, email: user.email || '', emailVerified: Boolean(user.emailVerified), bio: user.bio || '', country: user.country || '' } });
+    return;
+  }
+  if (req.method === 'POST' && pathName === '/api/profile') {
+    const user = requireUser(db, req);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    send(res, 200, updateProfile(db, user.id, body));
     return;
   }
   if (req.method === 'GET' && pathName === '/api/sync') {
@@ -319,6 +327,24 @@ async function handle(req, res, db, hub) {
     const user = requireUser(db, req);
     const body = await readJson(req, MAX_AUTH_BYTES);
     send(res, 200, removeFriend(db, user.id, body.username));
+    return;
+  }
+  if (req.method === 'POST' && pathName === '/api/blocks') {
+    const user = requireUser(db, req);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    send(res, 200, blockPlayer(db, user.id, body.username));
+    return;
+  }
+  if (req.method === 'POST' && pathName === '/api/blocks/remove') {
+    const user = requireUser(db, req);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    send(res, 200, unblockPlayer(db, user.id, body.username));
+    return;
+  }
+  if (req.method === 'POST' && pathName === '/api/reports') {
+    const user = requireUser(db, req);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    send(res, 200, submitReport(db, user.id, body));
     return;
   }
   if (req.method === 'GET' && pathName === '/api/messages') {

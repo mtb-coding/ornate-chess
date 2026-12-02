@@ -19,6 +19,7 @@ import {
 } from './account-client.js';
 import { isServerOffline } from '../server-status.js';
 import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
+import { BIO_MAX, COUNTRIES } from '../countries.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const USERNAME = /^[A-Za-z0-9_]{3,24}$/;
@@ -48,15 +49,24 @@ export async function render(root) {
   const account = readAccount();
   const base = apiBase();
   const last = readSyncState().last;
+  let profile = null;
+  if (account) {
+    try {
+      const me = await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${account.token}` }, signal: AbortSignal.timeout(8000) });
+      const body = await me.json().catch(() => null);
+      if (me.ok && body && body.user) profile = body.user;
+    } catch { profile = null; }
+    if (disposed || !root.isConnected) return () => { disposed = true; };
+  }
   root.innerHTML = `
     <h1 class="page-title" id="title-account">Account</h1>
     <p class="lede">An account keeps saved games and progress on the server at ${esc(base)}. Those are synced automatically whenever they change. The application still works when that server is turned off. Settings stay on this device.</p>
     <div class="frame account-card">${fc}<div class="frame-inner">
-      ${account ? signedIn(account, last) : signedOut()}
+      ${account ? signedIn(account, last, profile) : signedOut()}
     </div></div>`;
   const status = root.querySelector('.account-status');
   const setStatus = (text) => { if (!disposed && status) status.textContent = text; };
-  if (account) await bindSignedIn(root, account, setStatus);
+  if (account) await bindSignedIn(root, account, setStatus, profile);
   else bindSignedOut(root, setStatus);
   return () => {
     disposed = true;
@@ -103,7 +113,30 @@ function signedOut() {
     </form>`;
 }
 
-function signedIn(account, last) {
+function countryOptions(selected) {
+  const current = selected || '';
+  const none = `<option value=""${current ? '' : ' selected'}>No flag</option>`;
+  const rest = COUNTRIES.map((country) => `<option value="${esc(country.code)}"${country.code === current ? ' selected' : ''}>${esc(country.name)}</option>`).join('');
+  return none + rest;
+}
+
+function publicPageForm(profile) {
+  const bio = profile && typeof profile.bio === 'string' ? profile.bio : '';
+  const country = profile && typeof profile.country === 'string' ? profile.country : '';
+  return `${DIVIDER}
+    <form class="account-form" aria-label="Public page">
+      <h2>Public page</h2>
+      <p class="help">The bio and the flag appear on your player page and beside your name in an online game.</p>
+      <label for="profile-country">Country</label>
+      <select id="profile-country" class="field" name="country">${countryOptions(country)}</select>
+      <label for="profile-bio">Bio</label>
+      <textarea id="profile-bio" class="field" name="bio" maxlength="${BIO_MAX}" rows="3">${esc(bio)}</textarea>
+      <div class="btn-row"><button class="btn" type="submit">Save</button></div>
+      <p class="profile-status" role="status"></p>
+    </form>`;
+}
+
+function signedIn(account, last, profile) {
   const previous = last && last.message ? last.message : 'Sync has not run yet during this visit.';
   return `${DIVIDER}
     <p>You are signed in as ${esc(account.username)}.</p>
@@ -113,6 +146,7 @@ function signedIn(account, last) {
     <div class="btn-row">
       <button class="btn" type="button" data-act="logout">Sign out</button>
     </div>
+    ${publicPageForm(profile)}
     ${DIVIDER}
     <form class="account-form" aria-label="Change password">
       <h2>Change password</h2>
@@ -290,7 +324,7 @@ function bindSignedOut(root, setStatus) {
   });
 }
 
-async function bindSignedIn(root, account, setStatus) {
+async function bindSignedIn(root, account, setStatus, profile) {
   const logoutButton = root.querySelector('[data-act="logout"]');
   const onSync = (event) => {
     const result = event.detail;
@@ -340,6 +374,26 @@ async function bindSignedIn(root, account, setStatus) {
   const emailNote = passwordForm.querySelector('.password-email-note');
   const emailChangeNote = emailForm.querySelector('.email-change-note');
   let savedEmail = '';
+  const profileForm = root.querySelector('form[aria-label="Public page"]');
+  const profileStatus = profileForm.querySelector('.profile-status');
+  if (!profile) {
+    profileForm.querySelectorAll('select, textarea, button').forEach((el) => { el.disabled = true; });
+    profileStatus.textContent = 'The account server could not be contacted, so the public page cannot be edited right now.';
+  } else {
+    profileForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const buttons = [...profileForm.querySelectorAll('button')];
+      buttons.forEach((button) => { button.disabled = true; });
+      profileStatus.textContent = 'The public page is being saved.';
+      try {
+        await postJson('/api/profile', { bio: profileForm.bio.value, country: profileForm.country.value }, account.token);
+        profileStatus.textContent = 'The public page was saved.';
+      } catch (error) {
+        profileStatus.textContent = error.message || 'The account server could not complete the request.';
+      }
+      buttons.forEach((button) => { button.disabled = false; });
+    });
+  }
   const showAddress = (address) => {
     savedEmail = address;
     emailNote.textContent = `A confirmation code will be sent to ${address}.`;
@@ -354,18 +408,12 @@ async function bindSignedIn(root, account, setStatus) {
       ? 'This account has no email address, so the address cannot be changed.'
       : reason;
   };
-  try {
-    const me = await fetch(`${apiBase()}/api/auth/me`, { headers: { authorization: `Bearer ${account.token}` }, signal: AbortSignal.timeout(8000) });
-    const profile = await me.json().catch(() => null);
-    const address = me.ok && profile && profile.user && typeof profile.user.email === 'string' ? profile.user.email.trim() : '';
-    if (address) showAddress(address);
-    else {
-      hideAddress(me.ok
-        ? 'This account has no email address, so the password cannot be changed.'
-        : 'The account server could not be contacted, so the password cannot be changed right now.');
-    }
-  } catch {
+  if (!profile) {
     hideAddress('The account server could not be contacted, so the password cannot be changed right now.');
+  } else {
+    const address = typeof profile.email === 'string' ? profile.email.trim() : '';
+    if (address) showAddress(address);
+    else hideAddress('This account has no email address, so the password cannot be changed.');
   }
   passwordForm.addEventListener('submit', async (event) => {
     event.preventDefault();

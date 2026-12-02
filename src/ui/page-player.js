@@ -8,9 +8,20 @@ import { isServerOffline } from '../server-status.js';
 import { bindOfflineRetry, renderOfflinePage } from './server-offline.js';
 import { refreshFriendNotice } from './friend-notice.js';
 import { bindCustomClocks, customClockBox } from './online-clock-fields.js';
+import { countryName, flagHtml } from '../countries.js';
 
 const fc = `<span class="fc tl">${CORNER}</span><span class="fc tr">${CORNER}</span><span class="fc bl">${CORNER}</span><span class="fc br">${CORNER}</span>`;
 const OUTCOME = { win: 'Win', loss: 'Loss', draw: 'Draw' };
+
+function publicDetails(body) {
+  const code = body && typeof body.country === 'string' ? body.country : '';
+  const place = countryName(code);
+  const flag = flagHtml(code);
+  const parts = [];
+  if (place && flag) parts.push(`<p class="player-country"><span class="flag" aria-hidden="true">${flag}</span><span>${esc(place)}</span></p>`);
+  if (body && body.bio) parts.push(`<p class="player-bio">${esc(body.bio)}</p>`);
+  return parts.join('');
+}
 
 function ratingText(pace) {
   if (!pace) return '—';
@@ -30,6 +41,24 @@ function friendButtons(friend) {
   if (friend === 'outgoing') return '<button class="btn" type="button" data-friend="decline">Cancel request</button>';
   if (friend === 'incoming') return '<button class="btn primary" type="button" data-friend="accept">Accept friend request</button><button class="btn" type="button" data-friend="decline">Decline</button>';
   return '<button class="btn" type="button" data-friend="request">Add friend</button>';
+}
+
+function blockButton(blocked) {
+  return `<button class="btn" type="button" data-block="${blocked ? 'remove' : 'add'}">${blocked ? 'Unblock' : 'Block'}</button>`;
+}
+
+function reportForm() {
+  return `<form class="appeal-form report-form" hidden aria-label="Report this player">
+    <fieldset><legend>Reason</legend><div class="choice-row">
+      <label class="choice"><input type="radio" name="report-reason" value="cheating" checked><span>Cheating</span></label>
+      <label class="choice"><input type="radio" name="report-reason" value="abuse"><span>Abuse</span></label>
+      <label class="choice"><input type="radio" name="report-reason" value="username"><span>Bad username</span></label>
+    </div></fieldset>
+    <label for="report-note">Note, optional</label>
+    <textarea id="report-note" class="field" name="note" maxlength="400"></textarea>
+    <div class="btn-row"><button class="btn" type="submit">Send report</button></div>
+    <p class="report-status" role="status"></p>
+  </form>`;
 }
 
 function challengePanel() {
@@ -95,10 +124,11 @@ export async function render(root, { rest } = {}) {
   const follow = body.you
     ? '<p class="help">This is your public page.</p>'
     : account
-      ? `<div class="btn-row"><button class="btn" type="button" data-act="${body.following ? 'unfollow' : 'follow'}">${body.following ? 'Unfollow' : 'Follow'}</button>${friendButtons(body.friend)}<a class="btn" href="#/messages/${encodeURIComponent(body.username)}">Message</a></div><p class="appeal-status" role="status"></p>${challengePanel()}`
-      : '<p class="help"><a href="#/account">Sign in</a> to follow, add a friend, or challenge this player.</p>';
+      ? `<div class="btn-row"><button class="btn" type="button" data-act="${body.following ? 'unfollow' : 'follow'}">${body.following ? 'Unfollow' : 'Follow'}</button>${friendButtons(body.friend)}<a class="btn" href="#/messages/${encodeURIComponent(body.username)}">Message</a>${blockButton(!!body.blocked)}<button class="btn" type="button" data-report-open aria-expanded="false">Report</button></div><p class="appeal-status" role="status"></p>${reportForm()}${challengePanel()}`
+      : '<p class="help"><a href="#/account">Sign in</a> to follow, add a friend, challenge, block, or report this player.</p>';
   root.innerHTML = `
     <h1 class="page-title" id="title-player">${esc(body.username)}</h1>
+    ${publicDetails(body)}
     <p class="lede">${body.followers} ${body.followers === 1 ? 'follower' : 'followers'}. Following ${body.followingCount} ${body.followingCount === 1 ? 'player' : 'players'}.</p>
     ${follow}
     ${paceCards(body.ratings)}
@@ -192,6 +222,73 @@ export async function render(root, { rest } = {}) {
       }
     });
   });
+  const block = root.querySelector('[data-block]');
+  if (block && account) {
+    block.addEventListener('click', async () => {
+      const status = root.querySelector('.appeal-status');
+      const removing = block.dataset.block === 'remove';
+      block.disabled = true;
+      status.textContent = removing ? 'The block is being removed.' : 'This player is being blocked.';
+      try {
+        const response = await fetch(`${apiBase()}/api/blocks${removing ? '/remove' : ''}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${account.token}` },
+          body: JSON.stringify({ username: body.username }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const answer = await response.json().catch(() => null);
+        if (!response.ok) throw new Error((answer && answer.error) || 'The block could not be saved.');
+        const sentence = removing ? 'This player is no longer blocked.' : 'This player is blocked. They are not told.';
+        if (root.isConnected) {
+          await render(root, { rest });
+          const next = root.querySelector('.appeal-status');
+          if (next) next.textContent = sentence;
+        }
+      } catch (err) {
+        block.disabled = false;
+        status.textContent = err.message || 'The block could not be saved.';
+      }
+    });
+  }
+  const reportOpen = root.querySelector('[data-report-open]');
+  const report = root.querySelector('.report-form');
+  if (reportOpen && report && account) {
+    reportOpen.addEventListener('click', () => {
+      report.hidden = !report.hidden;
+      reportOpen.setAttribute('aria-expanded', report.hidden ? 'false' : 'true');
+      if (!report.hidden) {
+        const first = report.querySelector('input');
+        if (first) first.focus();
+      }
+    });
+    report.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const status = report.querySelector('.report-status');
+      const picked = report.querySelector('input[name="report-reason"]:checked');
+      const submit = report.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      status.textContent = 'The report is being saved.';
+      try {
+        const response = await fetch(`${apiBase()}/api/reports`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${account.token}` },
+          body: JSON.stringify({
+            username: body.username,
+            reason: picked ? picked.value : '',
+            note: report.note.value,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const answer = await response.json().catch(() => null);
+        if (!response.ok) throw new Error((answer && answer.error) || 'The report could not be saved.');
+        report.note.value = '';
+        status.textContent = 'The report was saved.';
+      } catch (err) {
+        status.textContent = err.message || 'The report could not be saved.';
+      }
+      submit.disabled = false;
+    });
+  }
   const button = root.querySelector('button[data-act]');
   if (!button || !account) return;
   button.addEventListener('click', async () => {

@@ -48,3 +48,21 @@ Status of this copy
 - Phase 5 is in place. A separate low-priority worker (`node server/worker.mjs`) queues daily database backups. It also reviews every move of a finished online game that has at least one move, using the bundled Stockfish build on this machine, and keeps a puzzle for each mistake. Those puzzles appear in My mistakes for the player who made them. Bullet, blitz and rapid each have their own leaderboard of stable ratings. A player is left off one list after two games in that category matched the engine unusually closely. The rating itself is not changed.
 - Phase 7 is in place for the first check that can be decided on this machine. Each move keeps the time the player spent on it. An appeal restores a name when those times were not a steady, very fast pace. Two games that were both very close to the engine and very fast stay off that list. The appeal is decided immediately from the times. It is not read by a person. The rating is not changed.
 - Phase 8 has a first slice. A public player page shows the three ratings and recent finished games. A signed-in player can follow another player. The Following page lists those players and their recent games. During a game, either player can ask to chat, and messages start only after the other player accepts. Outside a game, the first message is a request. The other player accepts it before the conversation continues. A declined request stops further messages.
+- A later social slice adds a one-way block and a report queue. A blocked player cannot challenge, message, follow, or send a friend request, and is not told. A report of a player or a finished game is stored for the operator. There is no admin page. During a live game the page reports when its tab leaves the window. Several engine-matching moves played while the tab was away are recorded after review. The rating and the leaderboards are unchanged. Appeals stay automatic.
+- A short bio and a country flag can be set on the Account page. They appear on the player page, and beside each name during an online game. The flag is drawn in the page.
+
+Left for later
+These were set aside so this slice could stay small.
+
+Social
+- Spectating. A live game would be shown on both players' pages and watched move by move, without chat, after a short delay so a spectator cannot relay the move.
+- Profile details. A piece-set avatar on the player page. The bio and the country flag are already in place.
+- Challenge links. A one-time link that starts a game against whoever opens it.
+- Notifications. One bell for friend requests, challenges, message requests, and finished-game reviews, in place of the separate circles.
+
+Anti-cheat
+- Long-run accuracy. Compare engine accuracy over the last 20 or more games with what is normal for that rating, and hold a player who sits far above that off the leaderboards.
+- Sandbagging. Deliberate rating drops, such as many fast resignations or timeouts in won positions, rated at a reduced weight.
+- Rating farming. The same two accounts playing each other, with one side always losing. After a few games, the ratings between that pair stop changing.
+- Repeat accounts. A hashed IP and a device marker, so a player held off a leaderboard cannot register again. The raw IP is not stored.
+- Operator review. An admin page that lists the flags and the reports, so a person can clear or confirm them. Appeals stay automatic until that page exists.

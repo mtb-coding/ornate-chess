@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { analyseGame, buildReview, replayGame, REVIEW_DEPTH } from '../src/review.js';
-import { recordCheatFlags } from './cheat.mjs';
+import { recordCheatFlags, recordFocusSignals } from './cheat.mjs';
 import { paceForClock } from './ratings.mjs';
 import { saveGameReview } from './reviews.mjs';
 
@@ -98,7 +98,8 @@ export async function runReview(db, job, { analyse, depth = REVIEW_DEPTH, now = 
   const payload = JSON.parse(job.payload_json);
   const row = db.prepare(`SELECT id, white_id AS whiteId, black_id AS blackId,
       white_name AS whiteName, black_name AS blackName, game_json AS gameJson,
-      base_ms AS baseMs, inc_ms AS incMs, move_times_json AS moveTimesJson
+      base_ms AS baseMs, inc_ms AS incMs, black_base_ms AS blackBaseMs,
+      move_times_json AS moveTimesJson, focus_json AS focusJson
     FROM live_games WHERE id = ?`).get(payload.gameId);
   if (!row) throw new Error('That finished game is no longer stored.');
   const saved = JSON.parse(row.gameJson);
@@ -140,6 +141,21 @@ export async function runReview(db, job, { analyse, depth = REVIEW_DEPTH, now = 
     baseMs: row.baseMs,
     now,
   });
+  let events = [];
+  try {
+    const parsed = JSON.parse(row.focusJson || '[]');
+    events = Array.isArray(parsed) ? parsed : [];
+  } catch { events = []; }
+  const blackBase = Number.isInteger(row.blackBaseMs) ? row.blackBaseMs : row.baseMs;
+  const focus = recordFocusSignals(db, {
+    gameId: row.id,
+    whiteId: row.whiteId,
+    blackId: row.blackId,
+    pace: paceForClock(Math.max(row.baseMs, blackBase), row.incMs),
+    moves: review.moves,
+    events,
+    now,
+  });
   return {
     gameId: row.id,
     depth,
@@ -148,5 +164,6 @@ export async function runReview(db, job, { analyse, depth = REVIEW_DEPTH, now = 
     mistakes: review.mistakes.length,
     puzzles: stored.puzzles,
     flags: marks.flags,
+    focusSignals: focus.signals,
   };
 }

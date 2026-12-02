@@ -47,6 +47,10 @@ await test('two players are paired, a move is checked, and the clock gains its i
   assert.equal(game.you, 'w');
   assert.equal(last(black, 'game').game.you, 'b');
   assert.equal(game.white.username, 'Ada');
+  assert.equal(game.white.bio, '');
+  assert.equal(game.white.country, '');
+  assert.equal(game.black.bio, '');
+  assert.equal(game.black.country, '');
   live.command(black.user, { type: 'move', gameId: game.id, uci: 'e7e5' }, t0 + 500);
   assert.match(last(black, 'error').error, /not your turn/);
   live.command(white.user, { type: 'move', gameId: game.id, uci: 'e2e5' }, t0 + 500);

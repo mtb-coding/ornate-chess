@@ -147,6 +147,8 @@
   }
   .player-bar .pb-dot { grid-area: dot; }
   .player-bar .pb-name { grid-area: name; min-width: 0; }
+  .player-bar .pb-who { grid-area: name; min-width: 0; gap: 6px; }
+  .player-bar .pb-who .pb-name { grid-area: auto; }
   .player-bar .pb-caps { grid-area: caps; }
   .player-bar .pb-clock {
     grid-area: clock;
