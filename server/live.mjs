@@ -253,6 +253,8 @@ export function createLive(db) {
   function rateRow(row, pace, now) {
     return rateGame(db, {
       gameId: row.id,
+      reason: row.resultReason,
+      plies: Array.isArray(row.moveTimes) ? row.moveTimes.length : row.ply,
       pace,
       whiteId: row.whiteId,
       blackId: row.blackId,
@@ -272,6 +274,8 @@ export function createLive(db) {
         if (ratingDoneStmt.run(stored.id).changes === 1 && pace) {
           const scored = rateRow({
             id: stored.id,
+            resultReason: stored.result_reason,
+            moveTimes: moveTimesFrom(stored.move_times_json),
             whiteId: stored.white_id, blackId: stored.black_id, result: stored.result,
             whiteName: stored.white_name, blackName: stored.black_name,
           }, pace, stored.updated_at || now);
