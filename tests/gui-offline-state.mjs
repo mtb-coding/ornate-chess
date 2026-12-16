@@ -20,7 +20,7 @@ fs.mkdirSync(EXTRA_SHOTS, { recursive: true });
 const CHROME = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', '/opt/google/chrome/chrome', '/usr/bin/google-chrome', '/opt/ungoogled-chromium/chrome'].find((p) => fs.existsSync(p));
 
 function isApiUrl(url) {
-  return /:8488(?:\/|$)/.test(url) || /\/api\//.test(url);
+  return /:8488(?:\/|$)/.test(url) || /\/api\//.test(url) || url.includes('ntfy.sh');
 }
 
 const pages = await startServer(0);
