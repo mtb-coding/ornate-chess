@@ -96,6 +96,7 @@ function main() {
   let publishedUrl = '';
   let publishedAt = 0;
   const children = new Set();
+  const { ORNATE_TUNNEL_KEY: _key, ...childEnv } = process.env;
 
   function track(child) {
     children.add(child);
@@ -114,7 +115,7 @@ function main() {
   function startServer() {
     const child = track(spawn(process.execPath, ['server/index.mjs'], {
       cwd: ROOT,
-      env: { ...process.env, HOST: '127.0.0.1', PORT: port },
+      env: { ...childEnv, HOST: '127.0.0.1', PORT: port },
       stdio: 'inherit',
     }));
     child.on('exit', (code) => {
@@ -142,6 +143,7 @@ function main() {
   function startTunnel() {
     const child = track(spawn(BIN, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], {
       cwd: ROOT,
+      env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     }));
     watchOutput(child.stdout);
