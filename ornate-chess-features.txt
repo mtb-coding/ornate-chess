@@ -17,7 +17,7 @@ Play
 - The board can be flipped, and the app names the opening as soon as you play into one. Beside that name it lists the named moves from the position on the board that stay in the opening book, with the ECO code and the line name, ordered by the ECO code. A position outside the book has no list. A game that starts from a custom position hides the opening name and still shows the list when the position is in the book. The same list is shown in analysis, against the bot, in a game on this device, and in an online game. You can draw arrows and highlight squares. Keyboard shortcuts are supported. Sounds are pre-rendered.
 
 Accounts
-- Creating an account requires a username, a password, and an email address. The email is saved then. There is no confirmation code before the account exists. Usernames are unique, including differences of case only. Email addresses are not required to be unique.
+- Creating an account requires a username, a password, and an email address. The email is saved then, and it is not marked verified until a confirmation code has been accepted. There is no confirmation code before the account exists. Usernames and email addresses are unique, including differences of case only. Accounts that already share an email address keep working.
 - Saved games and progress sync to the account. Settings stay on this device. The app still works when the server is off.
 - A password change sends a six-digit code only to the email saved at registration. The password changes only after that code. The same sign-in stays active. The code is not sent to an address typed in the request.
 - A forgotten password uses the same saved address. The code is not included in the response. After the code, the new password is stored and you sign in again.

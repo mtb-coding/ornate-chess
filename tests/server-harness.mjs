@@ -18,11 +18,12 @@ export async function startTestServer({ port = 0 } = {}) {
       db.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },
-    async api(method, pathname, { token, body, origin } = {}) {
+    async api(method, pathname, { token, body, origin, headers: extra } = {}) {
       const headers = {};
       if (body !== undefined) headers['content-type'] = 'application/json';
       if (token) headers.authorization = `Bearer ${token}`;
       if (origin) headers.origin = origin;
+      if (extra) Object.assign(headers, extra);
       const res = await fetch(`http://127.0.0.1:${srv.port}${pathname}`, {
         method,
         headers,
