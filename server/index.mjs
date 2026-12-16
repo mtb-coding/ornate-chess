@@ -107,20 +107,39 @@ function requireUser(db, req) {
   return user;
 }
 
-function clientIp(req) {
-  const remote = (req.socket && req.socket.remoteAddress) || '';
-  if (process.env.ORNATE_TRUST_PROXY === '1') {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',')[0].trim().replace(/^::ffff:/, '');
-  }
-  return String(remote).replace(/^::ffff:/, '');
+function socketAddress(req) {
+  return String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
 }
 
+function forwardedFor(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string') return forwarded.trim();
+  if (Array.isArray(forwarded)) return forwarded.map((value) => String(value).trim()).filter(Boolean).join(',');
+  return '';
+}
+
+function clientIp(req) {
+  if (process.env.ORNATE_TRUST_PROXY === '1') {
+    const forwarded = forwardedFor(req);
+    if (forwarded) return forwarded.split(',')[0].trim().replace(/^::ffff:/, '');
+  }
+  return socketAddress(req);
+}
+
+// A confirmation code is shown only for an explicit dev opt-in, or for a
+// request whose own socket is this machine. A trusted proxy, or any
+// X-Forwarded-For header, must not make a remote client look local.
 function previewCodes(req) {
   if (process.env.ORNATE_DEV_CODES === '1') return true;
   if (process.env.ORNATE_DEV_CODES === '0') return false;
-  const ip = clientIp(req);
+  if (process.env.ORNATE_TRUST_PROXY === '1') return false;
+  if (forwardedFor(req)) return false;
+  const ip = socketAddress(req);
   return ip === '127.0.0.1' || ip === '::1';
+}
+
+function foldKey(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
 function limit(key, max, windowMs) {
@@ -183,12 +202,23 @@ async function handle(req, res, db, hub) {
     return;
   }
   if (req.method === 'POST' && pathName === '/api/auth/recover') {
-    limit(`recover:${clientIp(req)}`, 30, 10 * 60 * 1000);
-    send(res, 200, await requestPasswordRecovery(db, await readJson(req, MAX_AUTH_BYTES)));
+    const ip = clientIp(req);
+    limit(`recover:${ip}`, 30, 10 * 60 * 1000);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    const name = foldKey(body.username);
+    const email = foldKey(body.email);
+    if (name) limit(`recover-name:${name}`, 8, 15 * 60 * 1000);
+    if (email) limit(`recover-email:${email}`, 8, 15 * 60 * 1000);
+    send(res, 200, await requestPasswordRecovery(db, body));
     return;
   }
   if (req.method === 'POST' && pathName === '/api/auth/recover/confirm') {
-    const { userId } = confirmPasswordRecovery(db, await readJson(req, MAX_AUTH_BYTES));
+    const ip = clientIp(req);
+    limit(`recover-confirm:${ip}`, 20, 10 * 60 * 1000);
+    const body = await readJson(req, MAX_AUTH_BYTES);
+    const name = foldKey(body.username);
+    if (name) limit(`recover-confirm-name:${name}`, 8, 15 * 60 * 1000);
+    const { userId } = confirmPasswordRecovery(db, body);
     hub.signOut(userId);
     send(res, 200, { ok: true });
     return;

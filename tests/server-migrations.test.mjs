@@ -31,6 +31,22 @@ test('a database already at version 17 gains the rating note and the profile col
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('existing duplicate emails do not stop the database from opening', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-mig-'));
+  const file = path.join(dir, 'dup.sqlite');
+  const first = openDatabase(file);
+  const insert = first.prepare('INSERT INTO users (id, username, username_fold, password_hash, created_at, email, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insert.run('dup-a', 'Dup_A', 'dup_a', 'x', 1, 'shared@example.com', 1);
+  insert.run('dup-b', 'Dup_B', 'dup_b', 'x', 1, 'Shared@Example.com', 0);
+  first.close();
+  const again = openDatabase(file);
+  const emails = again.prepare('SELECT email FROM users ORDER BY username').all().map((row) => row.email);
+  assert.deepEqual(emails, ['shared@example.com', 'Shared@Example.com']);
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 18);
+  again.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a new database starts at the newest version with every column', () => {
   const db = openDatabase(':memory:');
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 18);

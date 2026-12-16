@@ -51,6 +51,13 @@ function maskEmail(email) {
   return `${email.slice(0, 1)}•••${email.slice(at)}`;
 }
 
+function assertEmailFree(db, email, exceptId = '') {
+  const taken = db.prepare(
+    'SELECT 1 AS ok FROM users WHERE email IS NOT NULL AND lower(email) = ? AND id != ?',
+  ).get(email, exceptId);
+  if (taken) throw new HttpError(409, 'That email address is already in use.');
+}
+
 function codeHash(code) {
   return createHash('sha256').update(code).digest('hex');
 }
@@ -153,16 +160,22 @@ export async function register(db, body) {
   const passwordHash = await hash(password, ARGON);
   const id = randomUUID();
   const createdAt = Date.now();
+  db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare('INSERT INTO users (id, username, username_fold, password_hash, created_at, email, email_verified) VALUES (?, ?, ?, ?, ?, ?, 1)')
+    assertEmailFree(db, email);
+    db.prepare('INSERT INTO users (id, username, username_fold, password_hash, created_at, email, email_verified) VALUES (?, ?, ?, ?, ?, ?, 0)')
       .run(id, username, username.toLowerCase(), passwordHash, createdAt, email);
+    const token = issueSession(db, id, createdAt);
+    db.exec('COMMIT');
+    return { token, user: { id, username, createdAt } };
   } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* The transaction may already be closed. */ }
+    if (err instanceof HttpError) throw err;
     if (String(err.message).includes('UNIQUE')) {
       throw new HttpError(409, 'That username is already in use.');
     }
     throw err;
   }
-  return { token: issueSession(db, id, createdAt), user: { id, username, createdAt } };
 }
 
 export async function login(db, body) {
@@ -266,7 +279,7 @@ export function confirmPasswordChange(db, userId, body, now = Date.now(), sessio
   acceptCode(db, userId, row, codeFrom(body));
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(row.next_hash, userId);
+    db.prepare('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?').run(row.next_hash, userId);
     dropPending(db, userId, 'password');
     if (sessionId) db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, sessionId);
     else db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
@@ -337,7 +350,7 @@ export function confirmPasswordRecovery(db, body, now = Date.now()) {
   }
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(row.next_hash, rowUser.id);
+    db.prepare('UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?').run(row.next_hash, rowUser.id);
     dropPending(db, rowUser.id, 'recover');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(rowUser.id);
     db.exec('COMMIT');
@@ -358,6 +371,7 @@ export async function requestEmailChange(db, userId, body, now = Date.now(), opt
   const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
   if (!email) throw new HttpError(400, 'This account has no email address, so the address cannot be changed.');
   if (nextEmail === email) throw new HttpError(400, 'That is already the email on this account.');
+  assertEmailFree(db, nextEmail, userId);
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
   claimCode(db, userId, { email: nextEmail, nextHash: row.password_hash, purpose: 'email', code, now });
   try {
@@ -386,6 +400,7 @@ export function confirmEmailChange(db, userId, body, now = Date.now()) {
   acceptCode(db, userId, row, codeFrom(body));
   db.exec('BEGIN IMMEDIATE');
   try {
+    assertEmailFree(db, row.email, userId);
     db.prepare('UPDATE users SET email = ?, email_verified = 1 WHERE id = ?').run(row.email, userId);
     dropPending(db, userId, 'email');
     db.exec('COMMIT');

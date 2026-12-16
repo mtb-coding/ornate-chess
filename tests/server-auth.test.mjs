@@ -64,7 +64,7 @@ try {
     assert.equal(me.status, 200);
     assert.equal(me.json.user.username, 'Ada_1');
     assert.equal(me.json.user.email, 'ada1@example.com');
-    assert.equal(me.json.user.emailVerified, true);
+    assert.equal(me.json.user.emailVerified, false);
   });
 
   await test('the same username in another case is refused', async () => {
@@ -113,6 +113,7 @@ try {
   await test('the password can be changed and the same session keeps working', async () => {
     const created = await srv.api('POST', '/api/auth/register', { body: { username: 'Ada_Pass', password: 'correct-horse', email: 'Ada@Example.com' } });
     const token = created.json.token;
+    assert.equal((await srv.api('GET', '/api/auth/me', { token })).json.user.emailVerified, false);
     const missing = await srv.api('POST', '/api/auth/password', { body: { current: 'correct-horse', next: 'another-horse' } });
     assert.equal(missing.status, 401);
     const wrong = await srv.api('POST', '/api/auth/password', { token, body: { current: 'wrong-password', next: 'another-horse' } });
@@ -230,6 +231,7 @@ try {
     assert.equal(next.status, 200);
     const me = await srv.api('GET', '/api/auth/me', { token: next.json.token });
     assert.equal(me.json.user.email, 'ada.rec@example.com');
+    assert.equal(me.json.user.emailVerified, true);
     fs.unlinkSync(path.join(outbox, mailed[0]));
   });
 
@@ -263,11 +265,13 @@ try {
     assert.doesNotMatch(letter, /new\.mail@example.com/);
     const early = await srv.api('GET', '/api/auth/me', { token: created.json.token });
     assert.equal(early.json.user.email, 'old.mail@example.com');
+    assert.equal(early.json.user.emailVerified, false);
     const confirmed = await srv.api('POST', '/api/auth/email/confirm', { token: created.json.token, body: { code: pending.json.preview } });
     assert.equal(confirmed.status, 200);
     assert.equal(confirmed.json.email, 'new.mail@example.com');
     const me = await srv.api('GET', '/api/auth/me', { token: created.json.token });
     assert.equal(me.json.user.email, 'new.mail@example.com');
+    assert.equal(me.json.user.emailVerified, true);
     assert.equal((await srv.api('POST', '/api/auth/login', { body: { username: 'Ada_Mail', password: 'correct-horse' } })).status, 200);
     fs.unlinkSync(path.join(outbox, mailed[0]));
   });
@@ -325,6 +329,142 @@ try {
     }
     const blocked = await srv.api('POST', '/api/auth/login', { body: { username: 'Ada_Lock', password: 'correct-horse' } });
     assert.equal(blocked.status, 429);
+  });
+
+  async function withEnv(vars, fn) {
+    const previous = new Map();
+    for (const [key, value] of Object.entries(vars)) {
+      previous.set(key, process.env[key]);
+      if (value == null) delete process.env[key];
+      else process.env[key] = value;
+    }
+    try {
+      await fn();
+    } finally {
+      for (const [key, value] of previous) {
+        if (value == null) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
+
+  await test('a forwarded or proxied client is not shown a confirmation code', async () => {
+    const created = await srv.api('POST', '/api/auth/register', { body: { username: 'Ada_Code', password: 'correct-horse', email: 'codes@example.com' } });
+    const token = created.json.token;
+    const ask = (headers) => srv.api('POST', '/api/auth/password', {
+      token,
+      headers,
+      body: { current: 'correct-horse', next: 'another-horse' },
+    });
+    const before = new Set(outboxNames());
+    await withEnv({ ORNATE_DEV_CODES: null, ORNATE_TRUST_PROXY: null }, async () => {
+      const forwarded = await ask({ 'x-forwarded-for': '203.0.113.9' });
+      assert.equal(forwarded.status, 200);
+      assert.equal(forwarded.json.preview, undefined);
+      assert.equal(forwarded.json.delivery, 'saved');
+    });
+    srv.db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(created.json.user.id);
+    await withEnv({ ORNATE_DEV_CODES: null, ORNATE_TRUST_PROXY: '1' }, async () => {
+      const proxied = await ask({ 'x-forwarded-for': '127.0.0.1' });
+      assert.equal(proxied.status, 200);
+      assert.equal(proxied.json.preview, undefined);
+    });
+    srv.db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(created.json.user.id);
+    await withEnv({ ORNATE_DEV_CODES: '0', ORNATE_TRUST_PROXY: null }, async () => {
+      const hidden = await ask();
+      assert.equal(hidden.status, 200);
+      assert.equal(hidden.json.preview, undefined);
+    });
+    srv.db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(created.json.user.id);
+    await withEnv({ ORNATE_DEV_CODES: '1', ORNATE_TRUST_PROXY: '1' }, async () => {
+      const forced = await ask({ 'x-forwarded-for': '198.51.100.8' });
+      assert.equal(forced.status, 200);
+      assert.match(forced.json.preview, /^\d{6}$/);
+    });
+    for (const name of freshOutbox(before)) fs.unlinkSync(path.join(outbox, name));
+  });
+
+  await test('an email address can belong to only one new account', async () => {
+    const first = await srv.api('POST', '/api/auth/register', { body: { username: 'Mail_One', password: 'correct-horse', email: 'Taken@Example.com' } });
+    assert.equal(first.status, 200);
+    assert.equal((await srv.api('GET', '/api/auth/me', { token: first.json.token })).json.user.emailVerified, false);
+    const second = await srv.api('POST', '/api/auth/register', { body: { username: 'Mail_Two', password: 'correct-horse', email: 'taken@example.com' } });
+    assert.equal(second.status, 409);
+    assert.match(second.json.error, /email/i);
+    const other = await srv.api('POST', '/api/auth/register', { body: { username: 'Mail_Two', password: 'correct-horse', email: 'free.mail@example.com' } });
+    assert.equal(other.status, 200);
+    const before = new Set(outboxNames());
+    const taken = await srv.api('POST', '/api/auth/email', { token: other.json.token, body: { current: 'correct-horse', email: 'TAKEN@example.com' } });
+    assert.equal(taken.status, 409);
+    assert.match(taken.json.error, /email/i);
+    assert.equal(freshOutbox(before).length, 0);
+    const pending = await srv.api('POST', '/api/auth/email', { token: other.json.token, body: { current: 'correct-horse', email: 'later.mail@example.com' } });
+    assert.equal(pending.status, 200);
+    srv.db.prepare('UPDATE users SET email = ? WHERE username_fold = ?').run('later.mail@example.com', 'mail_one');
+    const confirmed = await srv.api('POST', '/api/auth/email/confirm', { token: other.json.token, body: { code: pending.json.preview } });
+    assert.equal(confirmed.status, 409);
+    const still = await srv.api('GET', '/api/auth/me', { token: other.json.token });
+    assert.equal(still.json.user.email, 'free.mail@example.com');
+    assert.equal(still.json.user.emailVerified, false);
+    for (const name of freshOutbox(before)) fs.unlinkSync(path.join(outbox, name));
+  });
+
+  await test('password recovery is limited by address and by username or email', async () => {
+    await withEnv({ ORNATE_TRUST_PROXY: '1' }, async () => {
+      const recover = (username, email, ip) => srv.api('POST', '/api/auth/recover', {
+        headers: { 'x-forwarded-for': ip },
+        body: { username, next: 'long-enough', email },
+      });
+      for (let i = 1; i <= 9; i += 1) {
+        const res = await recover('Rate_User', '', `203.0.113.${i}`);
+        if (i === 1) assert.equal(res.status, 200);
+        else if (i < 9) {
+          assert.equal(res.status, 429);
+          assert.match(res.json.error, /another code/);
+        } else {
+          assert.equal(res.status, 429);
+          assert.match(res.json.error, /trying again/);
+        }
+      }
+      const otherName = await recover('Rate_Next', '', '203.0.113.40');
+      assert.equal(otherName.status, 200);
+      for (let i = 1; i <= 9; i += 1) {
+        const res = await recover(`Mail_${i}`, 'shared.limit@example.com', `198.51.100.${i}`);
+        if (i < 9) assert.equal(res.status, 200);
+        else {
+          assert.equal(res.status, 429);
+          assert.match(res.json.error, /trying again/);
+        }
+      }
+      const otherEmail = await recover('Mail_fresh', 'other.limit@example.com', '198.51.100.40');
+      assert.equal(otherEmail.status, 200);
+
+      const confirm = (username, ip) => srv.api('POST', '/api/auth/recover/confirm', {
+        headers: { 'x-forwarded-for': ip },
+        body: { username, code: '000000' },
+      });
+      for (let i = 1; i <= 9; i += 1) {
+        const res = await confirm('Guess_User', `192.0.2.${i}`);
+        if (i < 9) assert.equal(res.status, 400);
+        else {
+          assert.equal(res.status, 429);
+          assert.match(res.json.error, /trying again/);
+        }
+      }
+      const otherGuess = await confirm('Guess_Next', '192.0.2.40');
+      assert.equal(otherGuess.status, 400);
+      let blockedAt = 0;
+      for (let i = 1; i <= 21; i += 1) {
+        const res = await confirm(`Ip_${i}`, '192.0.2.80');
+        if (res.status === 429) {
+          blockedAt = i;
+          assert.match(res.json.error, /trying again/);
+          break;
+        }
+        assert.equal(res.status, 400);
+      }
+      assert.equal(blockedAt, 21);
+    });
   });
 } finally {
   await srv.close();
