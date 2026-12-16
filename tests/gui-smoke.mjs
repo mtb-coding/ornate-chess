@@ -26,13 +26,13 @@ function ignoreFailedRequest(r) {
   const url = r.url();
   if (url.startsWith('blob:')) return true;
   // The app pings the account server; GUI tests usually have no server on :8488.
-  if (/:8488(?:\/|$)/.test(url) || /\/api\/health(?:\?|$)/.test(url)) return true;
+  if (/:8488(?:\/|$)/.test(url) || /\/api\/health(?:\?|$)/.test(url) || url.includes('ntfy.sh')) return true;
   const err = (r.failure() && r.failure().errorText) || '';
   // Leaving a page that just started Stockfish aborts the in-flight wasm fetch.
   return /stockfish-19-lite-single\.wasm(?:\?|$)/.test(url) && /ERR_ABORTED|NS_BINDING_ABORTED/.test(err);
 }
 page.on('requestfailed', (r) => { if (!ignoreFailedRequest(r)) problems.push(`[requestfailed] ${r.url()} ${(r.failure() && r.failure().errorText) || ''}`); });
-page.on('response', (r) => { if (r.status() >= 400) problems.push(`[http ${r.status()}] ${r.url()}`); });
+page.on('response', (r) => { if (r.status() >= 400 && !r.url().includes('ntfy.sh')) problems.push(`[http ${r.status()}] ${r.url()}`); });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(name, ok, detail = '') { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); }

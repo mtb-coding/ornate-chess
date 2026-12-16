@@ -1,5 +1,6 @@
 // Reachability of the account server. Pure enough for Node tests: pass
 // fetch, now and apiBase into createServerStatus.
+import { DEFAULT_API_BASE, refreshTunnel } from './tunnel-base.js';
 export const PING_PATH = '/api/health';
 export const PING_TIMEOUT_MS = 2000;
 export const MIN_RECHECK_MS = 2000;
@@ -111,9 +112,20 @@ export function createServerStatus({
 }
 
 let _default = null;
-let _apiBase = () => 'http://127.0.0.1:8488';
+let _apiBase = () => DEFAULT_API_BASE;
 let _watched = false;
 const unwatch = [];
+
+function maybeRefreshTunnel() {
+  const store = globalThis.localStorage;
+  if (!store || typeof store.getItem !== 'function') return;
+  refreshTunnel(store).then(async (found) => {
+    if (!found) return;
+    const status = getServerStatus();
+    await status.check();
+    await status.check({ force: true });
+  }).catch(() => { /* the next offline check tries again */ });
+}
 
 export function configureServerStatus(opts = {}) {
   if (typeof opts.apiBase === 'function') _apiBase = opts.apiBase;
@@ -123,6 +135,10 @@ export function configureServerStatus(opts = {}) {
     timeout: opts.timeout,
     apiBase: () => _apiBase(),
   });
+  _default.onChange((reachable) => {
+    if (reachable === false) maybeRefreshTunnel();
+  });
+  maybeRefreshTunnel();
   return _default;
 }
 

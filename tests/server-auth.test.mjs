@@ -40,6 +40,12 @@ try {
     assert.equal(ok.headers.get('access-control-allow-origin'), 'http://localhost:8002');
     const blocked = await srv.api('GET', '/api/health', { origin: 'https://evil.example' });
     assert.equal(blocked.status, 403);
+    const hosted = await fetch(`http://127.0.0.1:${srv.port}/api/health`, {
+      method: 'OPTIONS',
+      headers: { origin: 'https://ornate-chess.apps.grok.bot', 'access-control-request-method': 'GET' },
+    });
+    assert.equal(hosted.status, 204);
+    assert.equal(hosted.headers.get('access-control-allow-origin'), 'https://ornate-chess.apps.grok.bot');
   });
 
   await test('registration rejects a short password, a bad username, and a missing email', async () => {

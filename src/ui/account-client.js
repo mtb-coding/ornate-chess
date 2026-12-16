@@ -11,8 +11,9 @@ import {
   unsyncedConflicts,
 } from '../account-sync.js';
 import { markServerOffline, markServerOnline } from '../server-status.js';
+import { DEFAULT_API_BASE, resolveApiBase } from '../tunnel-base.js';
 
-export const DEFAULT_API_BASE = 'http://127.0.0.1:8488';
+export { DEFAULT_API_BASE };
 
 function browserStore() {
   const store = globalThis.localStorage;
@@ -22,10 +23,10 @@ function browserStore() {
 
 export function apiBase(backend = browserStore()) {
   try {
-    const saved = backend.getItem('ornate-chess:api-base');
-    if (typeof saved === 'string' && /^https?:\/\//.test(saved)) return saved.replace(/\/$/, '');
-  } catch { /* use the default */ }
-  return DEFAULT_API_BASE;
+    return resolveApiBase(backend);
+  } catch {
+    return DEFAULT_API_BASE;
+  }
 }
 
 export function readAccount(backend = browserStore()) {

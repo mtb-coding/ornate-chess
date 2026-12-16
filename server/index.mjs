@@ -25,6 +25,7 @@ export const ALLOWED_ORIGINS = new Set([
   'http://localhost:8477',
   'http://127.0.0.1:8477',
   'https://ornate-chess.netlify.app',
+  'https://ornate-chess.apps.grok.bot',
   ...String(process.env.ORNATE_ALLOWED_ORIGINS || '').split(',').map((item) => item.trim()).filter(Boolean),
 ]);
 

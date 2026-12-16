@@ -2,7 +2,7 @@
 // CACHE whenever shipped files change so older caches are dropped on activate.
 // While online, responses are taken from the network first so a new deploy is
 // not hidden by a stale cache. The cache is used only when the network fails.
-const CACHE = 'ornate-chess-2026-12-02-r1';
+const CACHE = 'ornate-chess-2026-12-16-r1';
 const PRECACHE = [
   './',
   './index.html',
@@ -49,6 +49,7 @@ const PRECACHE = [
   './src/data/endgames.js',
   './src/square-trainer.js',
   './src/server-status.js',
+  './src/tunnel-base.js',
   './src/vendor/stockfish/stockfish-19-lite-single.js',
   './src/vendor/stockfish/stockfish-19-lite-single.wasm',
   './src/vendor/stockfish/COPYING.txt',
